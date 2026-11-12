@@ -1,151 +1,213 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Box,
-  Typography,
-  Paper,
-  Stack,
-  Button,
-  TextField,
-  Chip,
-  CircularProgress,
-  Alert,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  IconButton,
-  InputAdornment,
-  MenuItem,
-  Table,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-  TableContainer,
-  TableSortLabel,
-  Tooltip,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+import { Box, Typography, Stack, Button, ButtonBase, TextField, MenuItem, InputAdornment } from '@mui/material';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { busIcon } from '../../lib/leafletIcons';
+import { formatDistanceToNow } from 'date-fns';
+import { hu } from 'date-fns/locale';
 import AddIcon from '@mui/icons-material/Add';
-import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import SearchIcon from '@mui/icons-material/Search';
-import { Link as RouterLink } from 'react-router-dom';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import DirectionsBusOutlinedIcon from '@mui/icons-material/DirectionsBusOutlined';
+import AirportShuttleOutlinedIcon from '@mui/icons-material/AirportShuttleOutlined';
+import TrainOutlinedIcon from '@mui/icons-material/TrainOutlined';
+import DirectionsCarOutlinedIcon from '@mui/icons-material/DirectionsCarOutlined';
+import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import { toast } from 'react-toastify';
-import {
-  createVehicle,
-  deleteVehicle,
-  fetchVehicles,
-  updateVehicle,
-  type Vehicle,
-  type VehiclePayload,
-  type VehicleType,
-} from '../../lib/api/endpoints';
+import { busIcon } from '../../lib/leafletIcons';
+import { createVehicle, deleteVehicle, fetchVehicles, updateVehicle, type Vehicle, type VehiclePayload, type VehicleType } from '../../lib/api/endpoints';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { EmptyState } from '../../components/ui/EmptyState';
+import { UnderlineTabs } from '../../components/ui/UnderlineTabs';
+import { FormDialog, FormSection } from '../../components/ui/FormDialog';
+import {
+  RecordCard,
+  RecordCardDetails,
+  RecordCardFigure,
+  RecordCardFigures,
+  RecordCardHeader,
+  RecordCardMenu,
+  RecordCardSection,
+  RecordCardSkeleton,
+} from '../../components/ui/RecordCard';
+import {
+  FAINT,
+  INK,
+  INK_MUTED,
+  LINE,
+  MUTED,
+  SUCCESS_TEXT,
+  WARNING_TEXT,
+  aboveCardSx,
+  controlSx,
+  recordListSx,
+} from '../../components/ui/recordCardStyles';
 import { scheduleUndoableDelete } from '../../lib/undoableDelete';
 
 const GYMS_CENTER: [number, number] = [47.75, 17.35];
+const numberFormat = new Intl.NumberFormat('hu-HU');
 
-const vehicleTypeLabels: Record<VehicleType, string> = {
-  bus: 'Busz',
-  minibus: 'Kisbusz',
-  train: 'Vonat',
-  car: 'Személygépkocsi',
-  ambulance: 'Mentőjármű',
-  truck: 'Teherautó',
-  other: 'Egyéb',
+const VEHICLE_TYPES: { key: VehicleType; label: string; icon: ReactNode }[] = [
+  { key: 'bus', label: 'Busz', icon: <DirectionsBusOutlinedIcon /> },
+  { key: 'minibus', label: 'Kisbusz', icon: <AirportShuttleOutlinedIcon /> },
+  { key: 'train', label: 'Vonat', icon: <TrainOutlinedIcon /> },
+  { key: 'car', label: 'Személygépkocsi', icon: <DirectionsCarOutlinedIcon /> },
+  { key: 'ambulance', label: 'Mentőjármű', icon: <LocalHospitalOutlinedIcon /> },
+  { key: 'truck', label: 'Teherautó', icon: <LocalShippingOutlinedIcon /> },
+  { key: 'other', label: 'Egyéb', icon: <MoreHorizIcon /> },
+];
+
+const vehicleTypeLabels = Object.fromEntries(VEHICLE_TYPES.map((t) => [t.key, t.label])) as Record<VehicleType, string>;
+
+type FilterKey = 'all' | 'free' | 'inUse';
+type SortKey = 'label' | 'plate' | 'type' | 'capacity';
+
+const sortLabels: Record<SortKey, string> = {
+  label: 'Megnevezés szerint',
+  plate: 'Rendszám szerint',
+  type: 'Típus szerint',
+  capacity: 'Kapacitás szerint',
 };
 
-function VehicleStatusChip({ vehicle }: { vehicle: Vehicle }) {
-  if (!vehicle.active_assignment) {
-    return <Chip size="small" color="success" variant="outlined" label="Szabad" />;
-  }
+/** A backend a koordinátát szövegként (decimal) is adhatja. */
+function positionOf(v: Vehicle): [number, number] | null {
+  const a = v.active_assignment;
+  if (!a || a.last_lat == null || a.last_lng == null) return null;
+  const lat = Number(a.last_lat);
+  const lng = Number(a.last_lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
+}
 
-  const { event_name, event_id, transport_code } = vehicle.active_assignment;
+/* ---------- sor ---------- */
+
+const VEHICLE_DETAILS_COLUMNS = { xs: '1fr', md: '160px minmax(0, 1.2fr) minmax(0, 1fr)' };
+
+function VehicleRow({ vehicle, onEdit, onDelete }: { vehicle: Vehicle; onEdit?: () => void; onDelete?: () => void }) {
+  const assignment = vehicle.active_assignment;
+  const actions = [
+    ...(onEdit ? [{ label: 'Szerkesztés', icon: <EditOutlinedIcon fontSize="small" />, onClick: onEdit }] : []),
+    ...(onDelete ? [{ label: 'Jármű törlése', icon: <DeleteOutlineIcon fontSize="small" />, onClick: onDelete, danger: true }] : []),
+  ];
 
   return (
-    <Tooltip title={`Használatban: ${event_name ?? 'ismeretlen esemény'} — ${transport_code}`}>
-      <Chip
-        size="small"
-        color="warning"
-        variant="outlined"
-        label={`Használatban: ${transport_code}`}
-        component={RouterLink}
-        to={`/esemenyek/${event_id}/szallitas`}
-        clickable
-        sx={{ maxWidth: 220, '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }}
+    <RecordCard
+      interactive={!!onEdit}
+      menu={actions.length > 0 && <RecordCardMenu label={`${vehicle.label} – további műveletek`} actions={actions} />}
+    >
+      <RecordCardHeader
+        status={assignment ? { label: 'Használatban', color: WARNING_TEXT } : { label: 'Szabad', color: SUCCESS_TEXT }}
+        title={vehicle.label}
+        subtitle={[
+          <Box key="plate" component="span" sx={{ fontWeight: 600, color: INK, letterSpacing: '0.04em' }}>
+            {vehicle.plate_number}
+          </Box>,
+          vehicleTypeLabels[vehicle.vehicle_type],
+        ]}
+        onOpen={onEdit}
+        openLabel={`${vehicle.label} szerkesztése`}
+        hasMenu={actions.length > 0}
       />
-    </Tooltip>
+
+      <RecordCardDetails columns={VEHICLE_DETAILS_COLUMNS}>
+        <RecordCardFigures>
+          <RecordCardFigure
+            label="Kapacitás"
+            value={vehicle.capacity ? numberFormat.format(vehicle.capacity) : '–'}
+            unit={vehicle.capacity ? 'fő' : undefined}
+          />
+        </RecordCardFigures>
+
+        <RecordCardSection label="Jelenlegi feladat">
+          {!assignment ? (
+            <Typography sx={{ fontSize: '0.9rem', color: FAINT }}>Nincs folyamatban lévő eseményhez rendelve</Typography>
+          ) : (
+            <Box sx={{ minWidth: 0 }}>
+              <Box
+                component={RouterLink}
+                to={`/esemenyek/${assignment.event_id}/szallitas`}
+                sx={{
+                  ...aboveCardSx,
+                  display: 'block',
+                  fontSize: '0.95rem',
+                  fontWeight: 600,
+                  color: INK,
+                  textDecoration: 'none',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  '&:hover': { textDecoration: 'underline' },
+                }}
+              >
+                {assignment.event_name ?? 'Ismeretlen esemény'}
+              </Box>
+              <Typography sx={{ fontSize: '0.85rem', color: MUTED }}>
+                Szállítás: {assignment.transport_code}
+                {assignment.last_position_at &&
+                  ` · utolsó pozíció ${formatDistanceToNow(new Date(assignment.last_position_at), { addSuffix: true, locale: hu })}`}
+              </Typography>
+            </Box>
+          )}
+        </RecordCardSection>
+
+        <RecordCardSection label="Sofőr és megjegyzés">
+          {!vehicle.driver_name && !vehicle.notes ? (
+            <Typography sx={{ fontSize: '0.9rem', color: FAINT }}>Nincs megadva</Typography>
+          ) : (
+            <Stack spacing={0.25}>
+              {vehicle.driver_name && (
+                <Stack direction="row" spacing={0.75} alignItems="center" sx={{ fontSize: '0.95rem', fontWeight: 600, color: INK, '& svg': { fontSize: 18, color: MUTED } }}>
+                  <PersonOutlineIcon />
+                  <span>{vehicle.driver_name}</span>
+                </Stack>
+              )}
+              {vehicle.notes && (
+                <Typography
+                  sx={{
+                    fontSize: '0.875rem',
+                    color: INK_MUTED,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {vehicle.notes}
+                </Typography>
+              )}
+            </Stack>
+          )}
+        </RecordCardSection>
+      </RecordCardDetails>
+    </RecordCard>
   );
 }
+
+/* ---------- oldal ---------- */
 
 export function VehicleListPage() {
   const { user } = useAuth();
   const canManage = user?.role?.code === 'admin' || user?.role?.code === 'manager';
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editVehicle, setEditVehicle] = useState<Vehicle | null>(null);
+  const [dialogVehicle, setDialogVehicle] = useState<Vehicle | 'new' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Vehicle | null>(null);
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<'plate' | 'label' | 'type' | 'capacity'>('label');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [sortBy, setSortBy] = useState<SortKey>('label');
 
   function load() {
     setIsLoading(true);
-    fetchVehicles().then(setVehicles).finally(() => setIsLoading(false));
+    fetchVehicles()
+      .then(setVehicles)
+      .finally(() => setIsLoading(false));
   }
 
   useEffect(load, []);
-
-  function handleSort(column: typeof sortBy) {
-    if (sortBy === column) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(column);
-      setSortDir('asc');
-    }
-  }
-
-  const displayedVehicles = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    const filtered = term
-      ? vehicles.filter((v) => v.label.toLowerCase().includes(term) || v.plate_number.toLowerCase().includes(term))
-      : vehicles;
-
-    return [...filtered].sort((a, b) => {
-      let result = 0;
-      switch (sortBy) {
-        case 'plate':
-          result = a.plate_number.localeCompare(b.plate_number, 'hu');
-          break;
-        case 'type':
-          result = vehicleTypeLabels[a.vehicle_type].localeCompare(vehicleTypeLabels[b.vehicle_type], 'hu');
-          break;
-        case 'capacity':
-          result = (a.capacity ?? 0) - (b.capacity ?? 0);
-          break;
-        default:
-          result = a.label.localeCompare(b.label, 'hu');
-      }
-      return sortDir === 'asc' ? result : -result;
-    });
-  }, [vehicles, search, sortBy, sortDir]);
-
-  const vehiclesWithPosition = useMemo(
-    () => vehicles.filter((v) => v.active_assignment?.last_lat != null && v.active_assignment?.last_lng != null),
-    [vehicles]
-  );
 
   function handleDelete() {
     if (!deleteTarget) return;
@@ -164,169 +226,175 @@ export function VehicleListPage() {
     });
   }
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
+  const searched = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('hu');
+    if (!term) return vehicles;
+    return vehicles.filter((v) =>
+      [v.label, v.plate_number, v.driver_name ?? ''].some((s) => s.toLocaleLowerCase('hu').includes(term)),
+    );
+  }, [vehicles, search]);
+
+  const filters: Record<FilterKey, (v: Vehicle) => boolean> = {
+    all: () => true,
+    free: (v) => !v.active_assignment,
+    inUse: (v) => !!v.active_assignment,
+  };
+
+  const displayed = [...searched.filter(filters[filter])].sort((a, b) => {
+    if (sortBy === 'plate') return a.plate_number.localeCompare(b.plate_number, 'hu');
+    if (sortBy === 'type') return vehicleTypeLabels[a.vehicle_type].localeCompare(vehicleTypeLabels[b.vehicle_type], 'hu') || a.label.localeCompare(b.label, 'hu');
+    if (sortBy === 'capacity') return (b.capacity ?? 0) - (a.capacity ?? 0);
+    return a.label.localeCompare(b.label, 'hu');
+  });
+
+  const positioned = vehicles.filter((v) => positionOf(v) !== null);
+  const inUseCount = vehicles.filter((v) => v.active_assignment).length;
+  const totalCapacity = vehicles.reduce((sum, v) => sum + (v.capacity ?? 0), 0);
+
+  const summary = isLoading
+    ? 'Törzsadat'
+    : [
+        'Törzsadat',
+        `${vehicles.length} jármű`,
+        totalCapacity > 0 && `${numberFormat.format(totalCapacity)} fő össz-kapacitás`,
+        `${inUseCount} használatban`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   return (
-    <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5} sx={{ mb: 3 }}>
-        <Stack direction="row" alignItems="center" spacing={1}>
-          <DirectionsBusIcon color="primary" />
-          <Typography variant="h4" fontWeight={700}>Járműflotta</Typography>
-        </Stack>
+    <Box sx={{ color: INK }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 3, mb: 4 }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Járművek
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: MUTED }}>{summary}</Typography>
+        </Box>
         {canManage && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="contained"
+            disableElevation
+            startIcon={<AddIcon />}
+            onClick={() => setDialogVehicle('new')}
+            sx={{ height: 48, px: 2.5, borderRadius: '8px', fontSize: '0.95rem', width: { xs: '100%', sm: 'auto' } }}
+          >
             Új jármű
           </Button>
         )}
-      </Stack>
+      </Box>
 
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Ez a lista eseményfüggetlen: egy járművet egyszer kell felvenni, utána tetszőleges kitelepítési
-        eseményhez hozzárendelhető szállítóeszközként. Ha egy jármű már egy folyamatban lévő eseményhez van
-        rendelve, másik aktív eseményhez nem foglalható le újra.
-      </Typography>
-
-      <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>Járművek térképen</Typography>
-      {vehiclesWithPosition.length === 0 ? (
-        <Alert severity="info" sx={{ mb: 3 }}>
-          Jelenleg egyik járműnek sincs ismert pozíciója. Csak az aktív eseményhez rendelt, pozícióadattal
-          rendelkező járművek jelennek meg a térképen (a pozíció az esemény térképes nézetén szimulálható).
-        </Alert>
-      ) : (
-        <Paper variant="outlined" sx={{ overflow: 'hidden', height: 360, mb: 3 }}>
-          <MapContainer center={GYMS_CENTER} zoom={9} style={{ height: '100%', width: '100%' }}>
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            {vehiclesWithPosition.map((v) => (
-              <Marker key={v.id} position={[v.active_assignment!.last_lat!, v.active_assignment!.last_lng!]} icon={busIcon}>
-                <Popup>
-                  <strong>{v.label}</strong> ({v.plate_number})
-                  <br />
-                  {v.active_assignment!.event_name ?? 'Ismeretlen esemény'} — {v.active_assignment!.transport_code}
-                  <br />
-                  Utolsó pozíció: {v.active_assignment!.last_position_at
-                    ? new Date(v.active_assignment!.last_position_at).toLocaleString('hu-HU')
-                    : '–'}
-                </Popup>
-              </Marker>
-            ))}
-          </MapContainer>
-        </Paper>
-      )}
-
-      <TextField
-        placeholder="Keresés megnevezés vagy rendszám alapján…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        size="small"
-        sx={{ mb: 2, maxWidth: 360 }}
-        fullWidth
-        InputProps={{
-          startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
-        }}
-      />
-
-      {isMobile ? (
-        <Stack spacing={1.5}>
-          {displayedVehicles.map((v) => (
-            <Paper key={v.id} variant="outlined" sx={{ p: 2 }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                <Box>
-                  <Typography fontWeight={700}>{v.label}</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {vehicleTypeLabels[v.vehicle_type]} · {v.plate_number}{v.capacity ? ` · ${v.capacity} fő` : ''}
-                  </Typography>
-                  {v.driver_name && <Typography variant="body2" color="text.secondary">Sofőr: {v.driver_name}</Typography>}
-                </Box>
-                {canManage && (
-                  <Stack direction="row" spacing={0}>
-                    <IconButton size="small" onClick={() => setEditVehicle(v)}><EditIcon fontSize="small" /></IconButton>
-                    <IconButton size="small" color="error" onClick={() => setDeleteTarget(v)}><DeleteIcon fontSize="small" /></IconButton>
-                  </Stack>
-                )}
-              </Stack>
-              <Box sx={{ mt: 1 }}>
-                <VehicleStatusChip vehicle={v} />
-              </Box>
-            </Paper>
-          ))}
-          {displayedVehicles.length === 0 && <EmptyState title="Még nincs felvéve jármű" />}
-        </Stack>
-      ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sortDirection={sortBy === 'plate' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'plate'} direction={sortBy === 'plate' ? sortDir : 'asc'} onClick={() => handleSort('plate')}>
-                    Rendszám
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell sortDirection={sortBy === 'label' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'label'} direction={sortBy === 'label' ? sortDir : 'asc'} onClick={() => handleSort('label')}>
-                    Megnevezés
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell sortDirection={sortBy === 'type' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'type'} direction={sortBy === 'type' ? sortDir : 'asc'} onClick={() => handleSort('type')}>
-                    Típus
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell sortDirection={sortBy === 'capacity' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'capacity'} direction={sortBy === 'capacity' ? sortDir : 'asc'} onClick={() => handleSort('capacity')}>
-                    Kapacitás
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell>Sofőr</TableCell>
-                <TableCell>Állapot</TableCell>
-                {canManage && <TableCell align="right"></TableCell>}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {displayedVehicles.map((v) => (
-                <TableRow key={v.id} hover>
-                  <TableCell>{v.plate_number}</TableCell>
-                  <TableCell>{v.label}</TableCell>
-                  <TableCell>{vehicleTypeLabels[v.vehicle_type]}</TableCell>
-                  <TableCell>{v.capacity ?? '–'}</TableCell>
-                  <TableCell>{v.driver_name ?? '–'}</TableCell>
-                  <TableCell>
-                    <VehicleStatusChip vehicle={v} />
-                  </TableCell>
-                  {canManage && (
-                    <TableCell align="right">
-                      <IconButton size="small" onClick={() => setEditVehicle(v)}><EditIcon fontSize="small" /></IconButton>
-                      <IconButton size="small" color="error" onClick={() => setDeleteTarget(v)}><DeleteIcon fontSize="small" /></IconButton>
-                    </TableCell>
-                  )}
-                </TableRow>
+      {positioned.length > 0 && (
+        <Box component="section" sx={{ mb: 4 }}>
+          <Typography component="h2" sx={{ fontSize: '1.1rem', fontWeight: 700, mb: 1.5 }}>
+            Úton lévő járművek
+          </Typography>
+          <Box sx={{ height: { xs: 260, sm: 340 }, borderRadius: '14px', overflow: 'hidden', border: `1px solid ${LINE}` }}>
+            <MapContainer center={GYMS_CENTER} zoom={9} style={{ height: '100%', width: '100%' }}>
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              />
+              {positioned.map((v) => (
+                <Marker key={v.id} position={positionOf(v)!} icon={busIcon}>
+                  <Popup>
+                    <strong>{v.label}</strong> ({v.plate_number})
+                    <br />
+                    {v.active_assignment!.event_name ?? 'Ismeretlen esemény'} — {v.active_assignment!.transport_code}
+                    <br />
+                    Utolsó pozíció:{' '}
+                    {v.active_assignment!.last_position_at ? new Date(v.active_assignment!.last_position_at).toLocaleString('hu-HU') : '–'}
+                  </Popup>
+                </Marker>
               ))}
-              {displayedVehicles.length === 0 && (
-                <TableRow><TableCell colSpan={canManage ? 7 : 6}><EmptyState title="Még nincs felvéve jármű" /></TableCell></TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+            </MapContainer>
+          </Box>
+        </Box>
       )}
 
-      {createOpen && (
-        <VehicleFormDialog
-          onClose={() => setCreateOpen(false)}
-          onSaved={() => {
-            setCreateOpen(false);
-            load();
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 3 }}>
+        <TextField
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Keresés megnevezés, rendszám vagy sofőr alapján"
+          sx={{ ...controlSx, flex: 1, maxWidth: { sm: 440 } }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+            htmlInput: { 'aria-label': 'Keresés megnevezés, rendszám vagy sofőr alapján', type: 'search' },
           }}
         />
+        <TextField
+          select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as SortKey)}
+          sx={{ ...controlSx, minWidth: 210 }}
+          slotProps={{ htmlInput: { 'aria-label': 'Rendezés' } }}
+        >
+          {(Object.keys(sortLabels) as SortKey[]).map((key) => (
+            <MenuItem key={key} value={key} sx={{ minHeight: 48 }}>
+              {sortLabels[key]}
+            </MenuItem>
+          ))}
+        </TextField>
+      </Stack>
+
+      <Box sx={{ mb: 3 }}>
+        <UnderlineTabs<FilterKey>
+          ariaLabel="Járművek szűrése"
+          value={filter}
+          onChange={setFilter}
+          tabs={[
+            { key: 'all', label: 'Mind', count: searched.length },
+            { key: 'free', label: 'Szabad', count: searched.filter(filters.free).length },
+            { key: 'inUse', label: 'Használatban', count: searched.filter(filters.inUse).length },
+          ]}
+        />
+      </Box>
+
+      {isLoading ? (
+        <Box sx={recordListSx}>
+          {[0, 1, 2].map((i) => (
+            <RecordCardSkeleton key={i} figures={1} />
+          ))}
+        </Box>
+      ) : displayed.length === 0 ? (
+        <Box key={`empty-${filter}`} className="stagger-in">
+          <Box sx={{ p: 3, border: '1px dashed #d6cfce', borderRadius: '14px' }}>
+            <Typography sx={{ fontWeight: 600 }}>{vehicles.length === 0 ? 'Még nincs felvett jármű.' : 'Nincs a feltételeknek megfelelő jármű.'}</Typography>
+            <Typography sx={{ fontSize: '0.95rem', color: MUTED, mt: 0.5 }}>
+              {vehicles.length === 0
+                ? canManage
+                  ? 'Az „Új jármű” gombbal vehet fel egyet; utána bármely eseményben szállítóeszközként használható.'
+                  : 'Járművet rendszergazda vagy vezető vehet fel.'
+                : 'Próbáljon más keresőszót, vagy válassza a „Mind” fület.'}
+            </Typography>
+          </Box>
+        </Box>
+      ) : (
+        <Box key={`${filter}-${sortBy}`} role="tabpanel" sx={recordListSx} className="stagger-in">
+          {displayed.map((v) => (
+            <VehicleRow
+              key={v.id}
+              vehicle={v}
+              onEdit={canManage ? () => setDialogVehicle(v) : undefined}
+              onDelete={canManage ? () => setDeleteTarget(v) : undefined}
+            />
+          ))}
+        </Box>
       )}
 
-      {editVehicle && (
+      {dialogVehicle && (
         <VehicleFormDialog
-          vehicle={editVehicle}
-          onClose={() => setEditVehicle(null)}
+          vehicle={dialogVehicle === 'new' ? undefined : dialogVehicle}
+          onClose={() => setDialogVehicle(null)}
           onSaved={() => {
-            setEditVehicle(null);
+            setDialogVehicle(null);
             load();
           }}
         />
@@ -345,15 +413,9 @@ export function VehicleListPage() {
   );
 }
 
-function VehicleFormDialog({
-  vehicle,
-  onClose,
-  onSaved,
-}: {
-  vehicle?: Vehicle;
-  onClose: () => void;
-  onSaved: (vehicle: Vehicle) => void;
-}) {
+/* ---------- létrehozás / szerkesztés ---------- */
+
+function VehicleFormDialog({ vehicle, onClose, onSaved }: { vehicle?: Vehicle; onClose: () => void; onSaved: (vehicle: Vehicle) => void }) {
   const [plateNumber, setPlateNumber] = useState(vehicle?.plate_number ?? '');
   const [label, setLabel] = useState(vehicle?.label ?? '');
   const [vehicleType, setVehicleType] = useState<VehicleType>(vehicle?.vehicle_type ?? 'bus');
@@ -362,7 +424,8 @@ function VehicleFormDialog({
   const [notes, setNotes] = useState(vehicle?.notes ?? '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit() {
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
     if (!plateNumber.trim() || !label.trim()) return;
     setIsSubmitting(true);
     try {
@@ -386,28 +449,85 @@ function VehicleFormDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{vehicle ? 'Jármű szerkesztése' : 'Új jármű felvétele'}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Rendszám" required fullWidth value={plateNumber} onChange={(e) => setPlateNumber(e.target.value)} />
+    <FormDialog
+      title={vehicle ? 'Jármű szerkesztése' : 'Új jármű'}
+      subtitle="Egy járművet elég egyszer felvenni; utána bármely eseményben szállítóeszközként használható, de egyszerre csak egy folyamatban lévő eseményhez rendelhető."
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      submitLabel={vehicle ? 'Változások mentése' : 'Jármű felvétele'}
+      isSubmitting={isSubmitting}
+    >
+      <FormSection title="Alapadatok">
+        <Stack spacing={2}>
           <TextField label="Megnevezés" placeholder="pl. 1. sz. busz" required fullWidth value={label} onChange={(e) => setLabel(e.target.value)} />
-          <TextField select label="Típus" fullWidth value={vehicleType} onChange={(e) => setVehicleType(e.target.value as VehicleType)}>
-            {Object.entries(vehicleTypeLabels).map(([value, typeLabel]) => (
-              <MenuItem key={value} value={value}>{typeLabel}</MenuItem>
-            ))}
-          </TextField>
-          <TextField label="Kapacitás (opcionális)" type="number" fullWidth value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-          <TextField label="Sofőr neve (opcionális)" fullWidth value={driverName} onChange={(e) => setDriverName(e.target.value)} />
-          <TextField label="Megjegyzés (opcionális)" fullWidth multiline minRows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+            <TextField
+              label="Rendszám"
+              required
+              fullWidth
+              value={plateNumber}
+              onChange={(e) => setPlateNumber(e.target.value.toUpperCase())}
+              placeholder="pl. ABC-123"
+              slotProps={{ htmlInput: { style: { letterSpacing: '0.05em' } } }}
+            />
+            <TextField
+              label="Kapacitás"
+              type="number"
+              fullWidth
+              value={capacity}
+              onChange={(e) => setCapacity(e.target.value)}
+              slotProps={{ input: { endAdornment: <InputAdornment position="end">fő</InputAdornment> }, htmlInput: { min: 0 } }}
+            />
+          </Box>
         </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose} color="inherit">Mégse</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={isSubmitting}>
-          {isSubmitting ? 'Mentés…' : 'Mentés'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+      </FormSection>
+
+      <FormSection title="Típus">
+        <Box role="radiogroup" aria-label="Jármű típusa" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.25 }}>
+          {VEHICLE_TYPES.map((t) => {
+            const selected = vehicleType === t.key;
+            return (
+              <ButtonBase
+                key={t.key}
+                role="radio"
+                aria-checked={selected}
+                onClick={() => setVehicleType(t.key)}
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  minHeight: 84,
+                  px: 1.75,
+                  py: 1.5,
+                  textAlign: 'left',
+                  borderRadius: '10px',
+                  border: '1.5px solid',
+                  borderColor: selected ? INK : LINE,
+                  bgcolor: 'background.paper',
+                  transition: 'border-color 0.15s',
+                  '&:hover': { borderColor: selected ? INK : '#b9b0af' },
+                  '& svg': { fontSize: 24, color: selected ? 'primary.main' : MUTED },
+                  '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                }}
+              >
+                {t.icon}
+                <Typography component="span" sx={{ fontSize: '0.92rem', fontWeight: selected ? 700 : 550, color: INK }}>
+                  {t.label}
+                </Typography>
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </FormSection>
+
+      <FormSection title="Sofőr és megjegyzés" hint="Nem kötelező.">
+        <Stack spacing={2}>
+          <TextField label="Sofőr neve" fullWidth value={driverName} onChange={(e) => setDriverName(e.target.value)} sx={{ maxWidth: { sm: 420 } }} />
+          <TextField label="Megjegyzés" fullWidth multiline minRows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Stack>
+      </FormSection>
+    </FormDialog>
   );
 }
