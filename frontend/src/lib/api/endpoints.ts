@@ -861,8 +861,9 @@ export interface MunicipalityPayload {
   name: string;
   county: string;
   postal_code?: string;
-  lat?: number;
-  lng?: number;
+  /** `null` = a meglévő koordináta törlése. */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export async function createMunicipality(payload: MunicipalityPayload): Promise<Municipality> {
