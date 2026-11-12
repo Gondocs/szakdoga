@@ -40,7 +40,7 @@ const sections: GuideSection[] = [
     summary: 'Minden munka egy „eseményhez” (pl. egy konkrét folyó menti kitelepítéshez, egy ipari balesethez) kapcsolódik. Egyetlen rendszerben egyszerre több esemény is futhat, teljesen elkülönített adatokkal — ez az abszolút első lépés bármilyen munka megkezdése előtt.',
     when: 'Akkor hozzon létre új eseményt, amikor egy ténylegesen új, önálló veszélyhelyzet kezelése indul. Ne használjon egy régi, korábbi esemény alatt tovább dolgozni — ha egy már lezárt vagy másik helyszínen zajló kitelepítésről van szó, mindig új eseményt nyisson, különben a statisztikák, kapacitások és névsorok összekeverednek a régi adatokkal.',
     steps: [
-      'Nyissa meg az Események listát, és kattintson az „Új esemény” gombra. A lista állapot szerint csoportosít (Folyamatban, Tervezet, Lezárt — ez utóbbi alapból össze van csukva); a folyamatban lévő eseményeknél a fő számok és gyorsgombok (Áttekintés, Új regisztráció, Térkép) is látszanak, a keresőmezővel név vagy kód, az Év szűrővel év szerint lehet szűkíteni. Törölni (csak rendszergazdaként) a sor végi ⋯ menüből lehet.',
+      'Nyissa meg az Események listát, és kattintson az „Új esemény” gombra. A folyamatban lévő események soronként látszanak: regisztráltak, családok és befogadottak száma, a legtelítettebb befogadóhelyek, valamint gyorslinkek (Új regisztráció, QR érkeztetés, Térkép, Rendkívüli események a nyitottak számával). A tervezett és lezárt események alattuk, a „Tervezet” és „Lezárt” fülek alatt vannak; a keresőmezővel név vagy kód alapján lehet szűkíteni. Törölni (csak rendszergazdaként) a sor ⋯ menüjéből lehet.',
       'Adjon meg egy egyedi, rövid kódot (pl. „ARVIZ-2026-08”) és egy leíró nevet — a kód később a QR-kódokban és exportokban is megjelenik, ezért érdemes dátumot/helyszínt is belefoglalni.',
       'Válassza ki a típust (pl. árvíz, ipari baleset, egyéb) — ez később a jelentésekben és statisztikákban szűrési szempontként szolgál.',
       'Az esemény szerkesztésekor rendeljen hozzá egy vagy több már felvett befogadóhelyet (lásd 14. pont), mindegyikhez saját, az adott eseményre érvényes kapacitás-korláttal — ugyanaz a befogadóhely fizikai kapacitása eseményenként eltérően is korlátozható (pl. ha csak a fele van megnyitva).',
@@ -167,7 +167,7 @@ const sections: GuideSection[] = [
     roles: ['Auditor', 'Rendszergazda'],
     summary: 'Utólagos ellenőrzésre és elszámolásra szolgáló eszközök — ez nem napi munkavégzésre való felület, hanem visszakeresésre és jelentéskészítésre.',
     steps: [
-      'A Műveleti naplóban visszakereshető, ki mikor mit módosított (státuszváltás, pótlólagos QR-kód kiadása, törlés, áthelyezés, bejelentkezés/kijelentkezés, felhasználó- és szerepkör-módosítás stb.) — szűrhető felhasználó, esemény, entitástípus, művelet és időintervallum szerint.',
+      'A Műveleti naplóban visszakereshető, ki mikor mit módosított (státuszváltás, pótlólagos QR-kód kiadása, törlés, áthelyezés, bejelentkezés/kijelentkezés, felhasználó- és szerepkör-módosítás stb.). A bejegyzések napok szerint csoportosítva („Ma”, „Tegnap”, dátum) látszanak, az érintett elem nevével; egy sorra koppintva lenyílik a mezőnkénti „régi → új” összehasonlítás. A „Csak jelentős” fül a fontos változásokat mutatja; a „Szűrők” gombbal időszak, művelet, felhasználó és esemény szerint lehet szűkíteni.',
       'A napló tetején egy élő „aktivitás” csík (WebSocket) mutatja a legutóbbi bejegyzéseket admin/vezető/auditor szerepkörnek, frissítés nélkül — ez maga nem tartalmaz érzékeny adatot, csak a teljes naplóban, kattintva látszik a részletes előtte/utána állapot.',
       'Auditor szerepkörben a személyes adatok (telefonszám, cím) maszkolva jelennek meg — csak a folyamat auditálásához szükséges információ látszik, a maszkolás a naplóban és a személylistákon is érvényesül.',
       'Az esemény dashboardjáról CSV-ben exportálható az összesítő jelentés (regisztráltak, családok, állapot-eloszlás, kihasználtság, szállítási/elszállásolási igények), magyar nyelvű oszlopcímekkel.',
@@ -182,9 +182,9 @@ const sections: GuideSection[] = [
     when: 'Ezt jellemzően nem eseményenként kell elvégezni, hanem egyszer, amikor egy új kolléga csatlakozik a szervezethez — a felhasználók minden eseményhez hozzáférnek a szerepkörüknek megfelelően, nem kell őket eseményenként újra felvenni.',
     steps: [
       'Az „Új felhasználó” gombbal hozzon létre fiókot névvel, e-mail címmel, jelszóval és szerepkörrel (rendszergazda, vezető, regisztrátor, befogadóhelyi kezelő, auditor) — a szerepkör határozza meg, mely menüpontokat és funkciókat láthatja/használhatja.',
-      'Meglévő felhasználónál a szerkesztés ikonnal módosíthatók az adatok, a szerepkör és a profilkép.',
+      'Meglévő felhasználónál a sorra koppintva (vagy a ⋯ menü „Szerkesztés” pontjával) módosíthatók az adatok, a szerepkör és a profilkép. A soron az is látszik, be van-e kapcsolva a kétlépcsős azonosítás.',
       '„Befogadóhelyi kezelő” szerepkör esetén a felhasználó hozzárendelhető egy konkrét befogadóhelyhez — ekkor csak az adott befogadóhely adatait látja/kezelheti, nem az összes eseményt.',
-      'Kereséssel név vagy e-mail alapján szűrhető, az oszlopfejlécekre kattintva rendezhető a lista.',
+      'Kereséssel név vagy e-mail alapján szűrhető a lista, a fülekkel pedig szerepkör szerint.',
     ],
     tips: [
       'Ha egy kolléga nem lát egy menüpontot, először ellenőrizze a szerepkörét itt — a legtöbb „hiányzó menü” panasz szerepkör-korlátozásból ered, nem hibából.',
@@ -199,8 +199,8 @@ const sections: GuideSection[] = [
     when: 'Ezt is jellemzően csak egyszer, előre kell feltölteni (esetleg alkalmanként bővíteni), nem eseményenként — a regisztrációnál és a térképes nézeteken minden eseményben ugyanazokból a településekből lehet választani.',
     steps: [
       'Az „Új település” gombbal vegyen fel nevet, megyét, irányítószámot, és opcionálisan koordinátákat (a térképre kattintva vagy a jelölő húzásával) — koordináták nélkül a település nem fog megjelenni a térképes nézeteken (pl. a szállítást igénylők településenkénti hőtérképén).',
-      'Meglévő tétel a ceruza ikonnal szerkeszthető.',
-      'Törölni (csak rendszergazdaként) a kuka ikonnal lehet, de csak akkor sikeres, ha a településhez már nem tartozik személy vagy befogadóhely — ez szándékos védelem az adatvesztés ellen.',
+      'A települések soronként látszanak: hány kitelepített származik onnan (eseményenként is), valamint hány befogadóhely és férőhely van ott. A fülekkel szűrhet (pl. „Koordináta nélkül” — ezek nem jelennek meg a térképen, érdemes pótolni őket). Meglévő tétel a sorra koppintva szerkeszthető.',
+      'Törölni (csak rendszergazdaként) a sor ⋯ menüjéből lehet, de csak akkor sikeres, ha a településhez már nem tartozik személy vagy befogadóhely — ez szándékos védelem az adatvesztés ellen.',
     ],
     link: { to: '/telepulesek', label: 'Települések kezelése' },
   },
@@ -212,7 +212,7 @@ const sections: GuideSection[] = [
     when: 'Egy járművet elég egyszer felvenni; utána bármelyik aktív eseményhez hozzárendelhető, amikor éppen szükség van rá. Ha egy jármű már foglalt egy eseményben, egy másik esemény szállítás nézetében nem fog megjelenni választható lehetőségként.',
     steps: [
       'Egy járművet egyszer kell felvenni (rendszám, megnevezés, típus, kapacitás, sofőr), utána bármely aktív eseményhez hozzárendelhető szállítóeszközként (5. pont).',
-      'A lista státuszjelzéssel mutatja, hogy egy jármű szabad-e, vagy éppen egy eseményhez van rendelve — a chip-re kattintva a kapcsolódó esemény szállítás nézete nyílik meg.',
+      'A lista soronként mutatja, hogy egy jármű szabad-e vagy használatban van (a „Szabad” / „Használatban” fülekkel szűrhető is); használatban lévő járműnél a „Jelenlegi feladat” oszlopban az esemény nevére koppintva a kapcsolódó szállítás nézet nyílik meg. Az úton lévő, pozícióval rendelkező járművek a lista feletti térképen látszanak.',
       'Foglalt jármű nem törölhető, és másik eseményhez sem rendelhető, amíg fel nem szabadul (pl. az adott esemény lezárásával vagy a jármű leválasztásával).',
     ],
     link: { to: '/jarmuvek', label: 'Járműflotta kezelése' },
@@ -226,7 +226,8 @@ const sections: GuideSection[] = [
     steps: [
       'Az „Új befogadóhely” gombbal adja meg a nevet, települést, címet, teljes és akadálymentes kapacitást, státuszt (tervezett/aktív/betelt/inaktív) és elérhetőséget.',
       'Rögzítse a kínált szolgáltatásokat (egészségügyi ellátás, ivóvíz, étkeztetés, higiénia, gyermekellátás, lelki segítségnyújtás), valamint a házirendet és közegészségügyi megjegyzéseket — ezek az információk a befogadóhely kiválasztásakor segítik az ügyintézőt.',
-      'A törlés (csak rendszergazdaként) csak akkor sikeres, ha a befogadóhely jelenleg nincs eseményhez rendelve.',
+      'A befogadóhelyek soronként látszanak (állapot, cím, telefonszám, kapacitás, szolgáltatások), és az is, melyik folyamatban lévő esemény használja éppen, hány fővel; a sorra koppintva nyílik a szerkesztés. Felül a fülekkel állapot szerint (Aktív, Tervezett, Betelt, Inaktív) szűrhet, mellette keresni és rendezni lehet.',
+      'A törlés (csak rendszergazdaként) a sor ⋯ menüjéből érhető el, és csak akkor sikeres, ha a befogadóhely jelenleg nincs eseményhez rendelve.',
     ],
     link: { to: '/befogadohelyek', label: 'Befogadóhelyek törzsadata' },
   },
