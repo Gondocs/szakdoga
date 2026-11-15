@@ -60,8 +60,8 @@ const sections: GuideSection[] = [
     summary: 'Egy adott esemény állapotát élőben (WebSocketen, oldalfrissítés nélkül) mutató vezérlőpult — ez legyen a kiindulópont minden munkanapon, és érdemes ezt nyitva tartani a helyszíni irányítás alatt.',
     when: 'Az esemény aktiválása után ez az oldal segít eldönteni, mi a következő teendő — innen navigál tovább a többi menüpontra, ahelyett hogy találgatná, melyik almenüt kellene megnyitnia.',
     steps: [
-      'Regisztráltak, családok, megérkezettek és hiányzók száma egy pillantásra — a „Hiányzók” kártyára kattintva rögtön a szűrt névsor nyílik meg, a „Központi szállítást/elszállásolást igénylők” kártyák szintén kattinthatók és szűrt listára navigálnak.',
-      'Befogadóhelyi kapacitás- és kockázat-táblázat: telítettség %-ban és kockázati szint (Alacsony/Közepes/Magas) szerint, hogy időben irányítható legyen az elosztás, mielőtt egy befogadóhely valóban betelne.',
+      'Regisztráltak, családok, megérkezettek és hiányzók száma egy pillantásra — a „Hiányzó” számra koppintva rögtön a szűrt névsor nyílik meg, a „Központi szállítást/elszállásolást igényel” számok szintén szűrt listára visznek. Az esemény szerkesztése és az összesítő jelentés a fejléc ⋯ menüjében érhető el.',
+      'Befogadóhelyi kapacitások: befogadóhelyenként a bent lévők, a szabad helyek, a telítettség %-ban és a kockázati szint (Alacsony/Közepes/Magas/Kritikus), a legtelítettebb elöl — hogy időben irányítható legyen az elosztás, mielőtt egy befogadóhely valóban betelne.',
       'Napi készletigény-előrejelzés (étkezés, speciális diéta, gyógyszerre szorulók) — kattintható mutatók, amelyek a pontos névsort is megnyitják, így nem kell külön kigyűjteni, kinek mire van szüksége.',
       'A „Kezdő lépések” kártya (amíg egy esemény még üres vagy majdnem üres) végigvezet a legfontosabb első teendőkön: befogadóhely hozzárendelése, első regisztráció felvétele, önkiszolgáló link megosztása, gyülekezőpontok felvétele a térképen. Ez a kártya eltűnik, ha bezárja vagy ha az esemény már elég adatot tartalmaz — ha újra elő szeretné venni, ez a súgóoldal ugyanazokat a lépéseket tartalmazza.',
     ],
@@ -121,7 +121,7 @@ const sections: GuideSection[] = [
     when: 'A gyülekezőpontokat érdemes még az aktív regisztráció megkezdése ELŐTT felvenni, ha a terv az, hogy a lakosság egy kijelölt ponton gyűlik össze a központi szállítás előtt — enélkül a regisztrátorok és a lakosság sem tudja, hova kell menni.',
     steps: [
       'A térképen élőben követhetők a mozgó szállítóeszközök, valamint megjelennek a befogadóhelyek és gyülekezőpontok egy közös, színkódolt nézeten.',
-      'Gyülekezőpontokat (pl. találkozási helyszínek a lakosság számára, ahonnan a központi szállítás indul) az esemény alatt bármikor felvehet vagy módosíthat: adjon nevet, koordinátát (térképre kattintva) és opcionálisan leírást/elérhetőséget.',
+      'Gyülekezőpontokat (pl. találkozási helyszínek a lakosság számára, ahonnan a központi szállítás indul) az esemény alatt bármikor felvehet vagy módosíthat: adjon nevet, címet, jelölje ki a helyét a térképen (koppintással vagy a jelölő húzásával), és opcionálisan írjon megjegyzést.',
       'A gyülekezőpontok listája és a térkép nem csak a rendszert kezelő ügyintézőknek hasznos — érdemes ezt a helyszíni tájékoztató anyagokban (hirdetmény, közösségi média poszt) is feltüntetni, hogy a lakosság tudja, hova menjen.',
     ],
     tips: [
@@ -157,7 +157,7 @@ const sections: GuideSection[] = [
     summary: 'A veszélyhelyzet elmúltával a hazatérés településenkénti engedélyezésének és nyomon követésének felülete — ez a folyamat utolsó, lezáró szakasza az esemény lezárása előtt.',
     when: 'Csak akkor releváns, amikor a veszélyhelyzet elmúlt, és a hatóság engedélyezi (akár csak részlegesen, településenként) a hazatérést. Az esemény lezárása előtt érdemes ezt a szakaszt végigvinni, különben a rendszer nem fogja tudni pontosan nyilvántartani, ki tért haza és ki nem.',
     steps: [
-      'Rögzítse településenként a visszatelepítés státuszát: Engedélyezett / Feltételes / Nem engedélyezett, opcionális megjegyzéssel (pl. „csak a X utcától keletre engedélyezett”).',
+      'Rögzítse településenként a visszatelepítés engedélyét a sor három gombjával: Nem engedélyezett / Feltételes / Engedélyezett. A fülekkel engedély szerint szűrheti a településeket.',
       'A lakosok (az önkiszolgáló profiljukon keresztül) vagy a helyszíni regisztrátor megerősíthetik a hazatérést — a rendszer élőben mutatja, hány fő tért haza az adott településről, ami segít nyomon követni, mikor ürül ki egy befogadóhely.',
     ],
   },
