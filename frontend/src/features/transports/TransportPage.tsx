@@ -1,49 +1,39 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box,
   Typography,
-  Paper,
   Stack,
   Button,
+  ButtonBase,
   TextField,
   MenuItem,
-  Chip,
-  LinearProgress,
-  CircularProgress,
+  Skeleton,
   Dialog,
-  DialogTitle,
   DialogContent,
   DialogActions,
-  Alert,
-  Divider,
+  InputAdornment,
   IconButton,
-  List,
-  ListItemButton,
-  ListItemText,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import SearchIcon from '@mui/icons-material/Search';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import ScheduleIcon from '@mui/icons-material/Schedule';
-import PlaceIcon from '@mui/icons-material/Place';
-import PersonIcon from '@mui/icons-material/Person';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import MyLocationIcon from '@mui/icons-material/MyLocation';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import CloseIcon from '@mui/icons-material/Close';
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import { formatDistanceToNow } from 'date-fns';
+import { hu } from 'date-fns/locale';
 import { busIcon } from '../../lib/leafletIcons';
 import { toast } from 'react-toastify';
-import type { Person } from '../../types';
+import type { Person, TransportPositionUpdatedPayload } from '../../types';
 import {
   alightTransport,
   boardTransport,
@@ -62,21 +52,33 @@ import {
 import { specialNeedCategoryLabels, specialNeedDetailLabel } from '../../constants/specialNeeds';
 import { registrationStatusLabels } from '../../constants/registrationStatus';
 import { SpecialNeedIcon } from '../../components/ui/SpecialNeedIcon';
-import { KpiCard } from '../../components/ui/KpiCard';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { QrScannerDialog } from '../../components/QrScannerDialog';
-import { EmptyState } from '../../components/ui/EmptyState';
+import { FigureGrid, Panel } from '../../components/ui/Panel';
+import { RecordCardMenu } from '../../components/ui/RecordCard';
+import { FormDialog, FormSection } from '../../components/ui/FormDialog';
+import { DIVIDER, FAINT, INK, LINE, MUTED, WARNING_TEXT, controlSx } from '../../components/ui/recordCardStyles';
 import { scheduleUndoableDelete } from '../../lib/undoableDelete';
 import { connectEcho } from '../../lib/echo';
-import type { TransportPositionUpdatedPayload } from '../../types';
 
-// A jármű kihasználtsági arányához rendel színt: betelt (piros),
-// majdnem tele (sárga, 75% fölött), egyébként rendben (zöld)
-function capacityColor(ratio: number): 'success' | 'warning' | 'error' {
-  if (ratio >= 1) return 'error';
-  if (ratio >= 0.75) return 'warning';
-  return 'success';
+const numberFormat = new Intl.NumberFormat('hu-HU');
+
+/** Telítettség szövegszíne: betelt vörös, 75% fölött borostyán. */
+function loadColor(onboard: number, capacity: number | null): string {
+  if (!capacity) return INK;
+  const ratio = onboard / capacity;
+  if (ratio >= 1) return '#a3172b';
+  if (ratio >= 0.75) return WARNING_TEXT;
+  return INK;
+}
+
+/** A backend a koordinátát szövegként (decimal) is adhatja. */
+function positionOf(t: Transport): [number, number] | null {
+  if (t.last_lat == null || t.last_lng == null) return null;
+  const lat = Number(t.last_lat);
+  const lng = Number(t.last_lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
 }
 
 function MapRecenter({ lat, lng }: { lat: number; lng: number }) {
@@ -86,6 +88,54 @@ function MapRecenter({ lat, lng }: { lat: number; lng: number }) {
   }, [lat, lng, map]);
   return null;
 }
+
+/* ---------- bal oldali lista sora ---------- */
+
+function TransportListItem({ transport, selected, onSelect }: { transport: Transport; selected: boolean; onSelect: () => void }) {
+  const delayed = !!transport.delay_minutes && transport.delay_minutes > 0;
+  return (
+    <ButtonBase
+      onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
+      sx={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        px: 2.25,
+        py: 1.75,
+        bgcolor: selected ? '#f4f1f0' : 'transparent',
+        '& + &': { borderTop: `1px solid ${DIVIDER}` },
+        '&:hover': { bgcolor: selected ? '#f4f1f0' : '#faf8f7' },
+        '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+      }}
+    >
+      <Typography sx={{ fontSize: '0.98rem', fontWeight: selected ? 700 : 650, color: INK, lineHeight: 1.35 }}>{transport.code}</Typography>
+      {transport.vehicle && (
+        <Typography sx={{ fontSize: '0.85rem', color: MUTED, mt: 0.25 }}>
+          {transport.vehicle.label} · {transport.vehicle.plate_number}
+        </Typography>
+      )}
+      {(transport.origin || transport.destination) && (
+        <Typography sx={{ fontSize: '0.85rem', color: MUTED }}>
+          {transport.origin ?? '–'} → {transport.destination ?? '–'}
+        </Typography>
+      )}
+      <Stack direction="row" spacing={1.5} alignItems="baseline" sx={{ mt: 0.75 }}>
+        <Typography sx={{ fontSize: '0.92rem', color: MUTED, fontVariantNumeric: 'tabular-nums' }}>
+          <Box component="span" sx={{ fontWeight: 700, color: loadColor(transport.onboard_count, transport.capacity) }}>
+            {transport.onboard_count}
+          </Box>
+          {transport.capacity ? ` / ${transport.capacity}` : ''} fő
+        </Typography>
+        {delayed && (
+          <Typography sx={{ fontSize: '0.85rem', fontWeight: 650, color: WARNING_TEXT }}>{transport.delay_minutes} perc késés</Typography>
+        )}
+      </Stack>
+    </ButtonBase>
+  );
+}
+
+/* ---------- oldal ---------- */
 
 export function TransportPage() {
   const { eventId } = useParams<{ eventId: string }>();
@@ -124,10 +174,9 @@ export function TransportPage() {
   useEffect(load, [eventId]);
 
   // A "Pozíció szimulálása" gomb helyi state-frissítése mellett más
-  // felhasználók (pl. a kísérő egy másik gépen) szimulált pozícióváltása is
-  // élőben megjelenik itt. A csatornát (event.{id}.updates) NEM zárjuk le
-  // ennek a komponensnek a cleanupjában — azt az EventSubNav birtokolja,
-  // ami a teljes esemény-munkamenet alatt feliratkozva marad rá.
+  // felhasználók szimulált pozícióváltása is élőben megjelenik itt. A
+  // csatornát (event.{id}.updates) NEM zárjuk le — azt az EventSubNav
+  // birtokolja, ami a teljes esemény-munkamenet alatt feliratkozva marad.
   useEffect(() => {
     if (!eventId) return;
 
@@ -137,8 +186,8 @@ export function TransportPage() {
         prev.map((t) =>
           t.id === payload.transport_id
             ? { ...t, last_lat: payload.last_lat, last_lng: payload.last_lng, last_position_at: payload.last_position_at }
-            : t
-        )
+            : t,
+        ),
       );
     });
 
@@ -158,18 +207,17 @@ export function TransportPage() {
   useEffect(() => {
     if (selectedId) loadPassengers(selectedId);
     else setPassengers([]);
+    setPreviewPerson(null);
+    setPublicId('');
   }, [selectedId]);
 
   const selectedTransport = transports.find((t) => t.id === selectedId) ?? null;
 
-  // Az összes jármű adataiból KPI-összesítőt számolunk: járműszám, a
-  // fedélzeten lévők és a teljes kapacitás összege, valamint a késésben
-  // lévő járatok száma
   const summary = useMemo(() => {
     const totalOnboard = transports.reduce((sum, t) => sum + t.onboard_count, 0);
     const totalCapacity = transports.reduce((sum, t) => sum + (t.capacity ?? 0), 0);
     const delayedCount = transports.filter((t) => !!t.delay_minutes && t.delay_minutes > 0).length;
-    return { vehicleCount: transports.length, totalOnboard, totalCapacity, delayedCount };
+    return { totalOnboard, totalCapacity, delayedCount };
   }, [transports]);
 
   async function handleSimulatePosition(transportId: string) {
@@ -227,7 +275,7 @@ export function TransportPage() {
               Mégis felszállítom
             </Button>
           </Stack>,
-          { autoClose: false }
+          { autoClose: false },
         );
       } else {
         toast.error(apiMessage ?? 'A felszállás rögzítése nem sikerült.');
@@ -299,268 +347,311 @@ export function TransportPage() {
     });
   }
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
+  const summaryText = isLoading
+    ? ' '
+    : transports.length === 0
+      ? 'Még nincs szállítóeszköz ehhez az eseményhez.'
+      : [
+          `${transports.length} szállítóeszköz`,
+          `${numberFormat.format(summary.totalOnboard)}${summary.totalCapacity > 0 ? ` / ${numberFormat.format(summary.totalCapacity)}` : ''} fő a fedélzeten`,
+          summary.delayedCount > 0 ? `${summary.delayedCount} késésben` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+  const position = selectedTransport ? positionOf(selectedTransport) : null;
 
   return (
-    <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5} sx={{ mb: 3 }}>
-        <Typography variant="h4" fontWeight={700}>Szállítás nyomon követése</Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-          Új jármű
+    <Box sx={{ color: INK }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 3, mb: 4 }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Szállítás
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: MUTED }}>{summaryText}</Typography>
+        </Box>
+        <Button
+          variant="contained"
+          disableElevation
+          startIcon={<AddIcon />}
+          onClick={() => setCreateOpen(true)}
+          sx={{ height: 48, px: 2.5, borderRadius: '8px', fontSize: '0.95rem', width: { xs: '100%', sm: 'auto' } }}
+        >
+          Új szállítóeszköz
         </Button>
-      </Stack>
+      </Box>
 
-      {transports.length > 0 && (
-        <Stack direction="row" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
-          <KpiCard label="Járművek" value={summary.vehicleCount} icon={<DirectionsBusIcon fontSize="small" />} />
-          <KpiCard
-            label="Fedélzeten összesen"
-            value={summary.totalCapacity > 0 ? `${summary.totalOnboard} / ${summary.totalCapacity}` : summary.totalOnboard}
-            icon={<PeopleAltIcon fontSize="small" />}
-          />
-          <KpiCard label="Késésben lévő járművek" value={summary.delayedCount} icon={<WarningAmberIcon fontSize="small" />} />
-        </Stack>
-      )}
+      {isLoading ? (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '320px minmax(0, 1fr)' }, gap: 3 }}>
+          <Skeleton variant="rounded" height={300} sx={{ borderRadius: '14px' }} />
+          <Skeleton variant="rounded" height={420} sx={{ borderRadius: '14px' }} />
+        </Box>
+      ) : transports.length === 0 ? (
+        <Box sx={{ p: 3, border: '1px dashed #d6cfce', borderRadius: '14px' }}>
+          <Typography sx={{ fontWeight: 600 }}>Még nincs felvéve szállítóeszköz ehhez az eseményhez.</Typography>
+          <Typography sx={{ fontSize: '0.95rem', color: MUTED, mt: 0.5 }}>
+            Az „Új szállítóeszköz” gombbal vehet fel egyet; a járműflottából is választhat.
+          </Typography>
+        </Box>
+      ) : (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '320px minmax(0, 1fr)' }, gap: 3, alignItems: 'start' }}>
+          {/* Lista */}
+          <Box
+            component="nav"
+            aria-label="Szállítóeszközök"
+            sx={{ bgcolor: 'background.paper', border: `1px solid ${LINE}`, borderRadius: '14px', overflow: 'hidden', position: { md: 'sticky' }, top: { md: 80 } }}
+          >
+            {transports.map((t) => (
+              <TransportListItem key={t.id} transport={t} selected={t.id === selectedId} onSelect={() => setSelectedId(t.id)} />
+            ))}
+          </Box>
 
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
-        <Stack spacing={1.5} sx={{ width: { xs: '100%', md: 320 }, flexShrink: 0 }}>
-          {transports.map((t) => {
-            const ratio = t.capacity ? t.onboard_count / t.capacity : 0;
-            const isDelayed = !!t.delay_minutes && t.delay_minutes > 0;
-            return (
-              <Paper
-                key={t.id}
-                variant="outlined"
-                sx={{
-                  p: 2,
-                  cursor: 'pointer',
-                  transition: 'box-shadow 0.15s, border-color 0.15s',
-                  borderColor: t.id === selectedId ? 'primary.main' : undefined,
-                  borderWidth: t.id === selectedId ? 2 : 1,
-                  '&:hover': { boxShadow: 2, borderColor: 'primary.main' },
-                }}
-                onClick={() => setSelectedId(t.id)}
-              >
-                <Stack direction="row" spacing={1.5} alignItems="flex-start">
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 40,
-                      height: 40,
-                      borderRadius: '50%',
-                      bgcolor: 'secondary.main',
-                      color: 'secondary.contrastText',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <DirectionsBusIcon fontSize="small" />
-                  </Box>
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ rowGap: 0.5 }}>
-                      <Typography fontWeight={700} noWrap>{t.code}</Typography>
-                      {isDelayed && (
-                        <Chip
-                          size="small"
-                          color="warning"
-                          icon={<ScheduleIcon />}
-                          label={`${t.delay_minutes} perc késés`}
-                        />
-                      )}
-                    </Stack>
-                    {t.vehicle && (
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {t.vehicle.label} ({t.vehicle.plate_number})
-                      </Typography>
-                    )}
-                    {(t.origin || t.destination) && (
-                      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5 }}>
-                        <PlaceIcon fontSize="inherit" color="disabled" />
-                        <Typography variant="caption" color="text.secondary">
-                          {t.origin ?? '–'} → {t.destination ?? '–'}
-                        </Typography>
-                      </Stack>
-                    )}
-                    {t.escort_name && (
-                      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5 }}>
-                        <PersonIcon fontSize="inherit" color="disabled" />
-                        <Typography variant="caption" color="text.secondary">{t.escort_name}</Typography>
-                      </Stack>
-                    )}
-                    {t.route_change_note && isDelayed && (
-                      <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>
-                        {t.route_change_note}
-                      </Typography>
-                    )}
-
-                    <Typography variant="body2" sx={{ mt: 1, mb: 0.5 }}>
-                      Fedélzeten: <strong>{t.onboard_count}{t.capacity ? ` / ${t.capacity}` : ''}</strong> fő
-                    </Typography>
-                    {!!t.capacity && (
-                      <LinearProgress
-                        variant="determinate"
-                        value={Math.min(ratio * 100, 100)}
-                        color={capacityColor(ratio)}
-                        sx={{ height: 6, borderRadius: 3 }}
-                      />
-                    )}
-                  </Box>
-                  {canManage && (
-                    <Stack direction="row" spacing={0} onClick={(e) => e.stopPropagation()} sx={{ flexShrink: 0 }}>
-                      <IconButton size="small" onClick={() => setEditTransport(t)}>
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                      <IconButton size="small" color="error" onClick={() => setDeleteTarget(t)}>
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </Stack>
+          {/* Részletek */}
+          {selectedTransport && (
+            <Box key={selectedTransport.id} className="page-transition" sx={{ minWidth: 0 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2} sx={{ mb: 2.5 }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography component="h2" sx={{ fontSize: '1.5rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.01em' }}>
+                    {selectedTransport.code}
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.92rem', color: MUTED, mt: 0.5 }}>
+                    {[
+                      selectedTransport.vehicle ? `${selectedTransport.vehicle.label} · ${selectedTransport.vehicle.plate_number}` : null,
+                      selectedTransport.origin || selectedTransport.destination ? `${selectedTransport.origin ?? '–'} → ${selectedTransport.destination ?? '–'}` : null,
+                      selectedTransport.escort_name ? `kísérő: ${selectedTransport.escort_name}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Typography>
+                  {selectedTransport.route_change_note && (
+                    <Typography sx={{ fontSize: '0.9rem', color: WARNING_TEXT, fontWeight: 600, mt: 0.5 }}>{selectedTransport.route_change_note}</Typography>
                   )}
-                </Stack>
-              </Paper>
-            );
-          })}
-          {transports.length === 0 && (
-            <EmptyState title="Még nincs felvéve szállítóeszköz ehhez az eseményhez" />
-          )}
-        </Stack>
-
-        {selectedTransport && (
-          <Paper variant="outlined" sx={{ p: 3, flex: 1, width: '100%' }}>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 0.5, rowGap: 1 }}>
-              <Typography variant="h6" fontWeight={700}>{selectedTransport.code}</Typography>
-              <Chip
-                size="small"
-                color={
-                  selectedTransport.capacity && selectedTransport.onboard_count / selectedTransport.capacity >= 0.75
-                    ? capacityColor(selectedTransport.onboard_count / selectedTransport.capacity)
-                    : 'default'
-                }
-                label={`${selectedTransport.onboard_count}${selectedTransport.capacity ? ` / ${selectedTransport.capacity}` : ''} fő a fedélzeten`}
-              />
-              {!!selectedTransport.delay_minutes && (
-                <Chip size="small" color="warning" icon={<ScheduleIcon />} label={`${selectedTransport.delay_minutes} perc késés`} />
-              )}
-            </Stack>
-            {(selectedTransport.origin || selectedTransport.destination) && (
-              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 2 }}>
-                <PlaceIcon fontSize="small" color="disabled" />
-                <Typography variant="body2" color="text.secondary">
-                  {selectedTransport.origin ?? '–'} → {selectedTransport.destination ?? '–'}
-                  {selectedTransport.escort_name ? ` · Kísérő: ${selectedTransport.escort_name}` : ''}
-                </Typography>
+                </Box>
+                {canManage && (
+                  <RecordCardMenu
+                    label="Szállítóeszköz műveletei"
+                    actions={[
+                      { label: 'Szerkesztés', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => setEditTransport(selectedTransport) },
+                      { label: 'Szállítóeszköz törlése', icon: <DeleteOutlineIcon fontSize="small" />, onClick: () => setDeleteTarget(selectedTransport), danger: true },
+                    ]}
+                  />
+                )}
               </Stack>
-            )}
 
-            <Box sx={{ mb: 3 }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                <Typography variant="subtitle2" fontWeight={700}>Jelenlegi pozíció</Typography>
-                <Button
-                  size="small"
-                  startIcon={<RefreshIcon fontSize="small" />}
-                  disabled={isSimulating}
-                  onClick={() => handleSimulatePosition(selectedTransport.id)}
-                >
-                  Pozíció szimulálása
-                </Button>
-              </Stack>
-              {selectedTransport.last_lat !== null && selectedTransport.last_lng !== null ? (
-                <Paper variant="outlined" sx={{ overflow: 'hidden', height: 240 }}>
-                  <MapContainer
-                    center={[selectedTransport.last_lat, selectedTransport.last_lng]}
-                    zoom={12}
-                    style={{ height: '100%', width: '100%' }}
-                  >
-                    <TileLayer
-                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
-                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    />
-                    <MapRecenter lat={selectedTransport.last_lat} lng={selectedTransport.last_lng} />
-                    <Marker position={[selectedTransport.last_lat, selectedTransport.last_lng]} icon={busIcon}>
-                      <Popup>
-                        <strong>{selectedTransport.code}</strong>
-                        <br />
-                        Utolsó pozíció: {selectedTransport.last_position_at ? new Date(selectedTransport.last_position_at).toLocaleTimeString('hu-HU') : '–'}
-                      </Popup>
-                    </Marker>
-                  </MapContainer>
-                </Paper>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  Nincs még rögzített pozíció ehhez a járműhöz. Kattintson a "Pozíció szimulálása" gombra.
-                </Typography>
-              )}
-            </Box>
+              <Box sx={{ mb: 3 }}>
+                <FigureGrid
+                  min={140}
+                  items={[
+                    {
+                      label: 'Fedélzeten',
+                      value: numberFormat.format(selectedTransport.onboard_count),
+                      unit: 'fő',
+                      color: loadColor(selectedTransport.onboard_count, selectedTransport.capacity),
+                    },
+                    { label: 'Kapacitás', value: selectedTransport.capacity ? numberFormat.format(selectedTransport.capacity) : '–', unit: selectedTransport.capacity ? 'fő' : undefined },
+                    {
+                      label: 'Szabad hely',
+                      value: selectedTransport.capacity ? numberFormat.format(Math.max(0, selectedTransport.capacity - selectedTransport.onboard_count)) : '–',
+                    },
+                    {
+                      label: 'Késés',
+                      value: selectedTransport.delay_minutes ? `${selectedTransport.delay_minutes}` : '–',
+                      unit: selectedTransport.delay_minutes ? 'perc' : undefined,
+                      color: selectedTransport.delay_minutes ? WARNING_TEXT : undefined,
+                    },
+                  ]}
+                />
+              </Box>
 
-            <Box sx={{ mb: 3 }}>
-              <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>Jelenleg a fedélzeten</Typography>
-              {isLoadingPassengers ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}><CircularProgress size={24} /></Box>
-              ) : passengers.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">Jelenleg senki nincs felszállva erre a járműre.</Typography>
-              ) : (
-                <List dense sx={{ maxHeight: 320, overflowY: 'auto', bgcolor: 'action.hover', borderRadius: 1 }}>
-                  {passengers.map((p) => (
-                    <ListItemButton key={p.id} onClick={() => setDetailsPerson(p)} sx={{ alignItems: 'flex-start' }}>
-                      <ListItemText
-                        primary={p.full_name}
-                        secondary={
-                          <>
-                            {p.municipality?.name ?? '–'}
-                            {p.phone ? ` · ${p.phone}` : ''}
-                          </>
-                        }
-                      />
-                      <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ justifyContent: 'flex-end', rowGap: 0.5 }}>
-                        {p.registration && (
-                          <Chip size="small" label={registrationStatusLabels[p.registration.status]} />
-                        )}
-                        {(p.special_needs ?? []).map((n) => (
-                          <SpecialNeedIcon key={n.id} category={n.category} needType={n.type} needDescription={n.description} fontSize="small" color="secondary" />
-                        ))}
-                      </Stack>
-                    </ListItemButton>
-                  ))}
-                </List>
-              )}
-            </Box>
-
-            <Stack spacing={3}>
-              <Box>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              {/* Fel- és leszállás */}
+              <Panel title="Fel- és leszállás rögzítése" hint="Olvassa be az utas QR-kódját a kamerával, vagy írja be az azonosítót.">
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                   <TextField
-                    label="QR-kód azonosító (kézi bevitel is elfogadott)"
                     value={publicId}
                     onChange={(e) => setPublicId(e.target.value)}
-                    placeholder="Illessze be vagy írja be az azonosítót"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleLookup();
+                      }
+                    }}
+                    placeholder="QR-kód azonosító"
                     fullWidth
+                    sx={controlSx}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon fontSize="small" />
+                          </InputAdornment>
+                        ),
+                      },
+                      htmlInput: { 'aria-label': 'QR-kód azonosító' },
+                    }}
                   />
-                  <Button variant="outlined" onClick={() => handleLookup()} disabled={isBusy || !publicId} startIcon={<SearchIcon />} sx={{ flexShrink: 0 }}>
+                  <Button variant="outlined" onClick={() => handleLookup()} disabled={isBusy || !publicId} sx={{ height: 48, flexShrink: 0, borderRadius: '8px', borderColor: LINE, color: INK }}>
                     Keresés
                   </Button>
-                  <Button variant="outlined" onClick={() => setScannerOpen(true)} disabled={isBusy} startIcon={<QrCodeScannerIcon />} sx={{ flexShrink: 0 }}>
+                  <Button variant="contained" disableElevation onClick={() => setScannerOpen(true)} disabled={isBusy} startIcon={<QrCodeScannerIcon />} sx={{ height: 48, flexShrink: 0, borderRadius: '8px' }}>
                     Kamera
                   </Button>
                 </Stack>
-              </Box>
 
-              <QrScannerDialog
-                open={scannerOpen}
-                onClose={() => setScannerOpen(false)}
-                onDetected={(value) => {
-                  setScannerOpen(false);
-                  handleLookup(value);
-                }}
-              />
+                {previewPerson && (
+                  <Box
+                    className="page-transition"
+                    sx={{
+                      mt: 2,
+                      p: 2.25,
+                      borderRadius: '12px',
+                      border: '1.5px solid',
+                      borderColor: previewPerson.special_needs?.length ? WARNING_TEXT : INK,
+                    }}
+                  >
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: '1.15rem', fontWeight: 700 }}>{previewPerson.full_name}</Typography>
+                        <Typography sx={{ fontSize: '0.9rem', color: MUTED, mt: 0.25 }}>
+                          {[
+                            previewPerson.municipality?.name,
+                            previewPerson.phone,
+                            previewPerson.id_document_number ? `okmány: ${previewPerson.id_document_number}` : null,
+                            previewPerson.registration ? registrationStatusLabels[previewPerson.registration.status] : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Typography>
+                      </Box>
+                      <IconButton aria-label="Elvetés" onClick={() => setPreviewPerson(null)} sx={{ mt: -0.5 }}>
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                    {previewPerson.special_needs && previewPerson.special_needs.length > 0 && (
+                      <Stack spacing={0.5} sx={{ mt: 1.5 }}>
+                        {previewPerson.special_needs.map((n) => (
+                          <Stack key={n.id} direction="row" spacing={1} alignItems="center" sx={{ color: WARNING_TEXT, fontWeight: 600, fontSize: '0.9rem' }}>
+                            <SpecialNeedIcon category={n.category} needType={n.type} needDescription={n.description} fontSize="small" />
+                            <span>{specialNeedDetailLabel(n)}</span>
+                          </Stack>
+                        ))}
+                      </Stack>
+                    )}
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 2 }}>
+                      <Button variant="contained" disableElevation color="success" startIcon={<LoginIcon />} onClick={() => handleBoard()} disabled={isBusy} sx={{ height: 52, px: 3, borderRadius: '8px', fontSize: '1rem' }}>
+                        Felszállás rögzítése
+                      </Button>
+                      <Button variant="outlined" startIcon={<LogoutIcon />} onClick={handleAlight} disabled={isBusy} sx={{ height: 52, px: 3, borderRadius: '8px', fontSize: '1rem', borderColor: LINE, color: INK }}>
+                        Leszállás rögzítése
+                      </Button>
+                    </Stack>
+                  </Box>
+                )}
+              </Panel>
 
-              <Box>
+              {/* Utaslista */}
+              <Panel title="Jelenleg a fedélzeten" hint={passengers.length > 0 ? `${passengers.length} utas · koppintson egy névre a részletekért.` : undefined} flush>
+                {isLoadingPassengers ? (
+                  <Box sx={{ px: 3, pb: 2.5 }}>
+                    <Skeleton height={28} />
+                    <Skeleton height={28} width="80%" />
+                  </Box>
+                ) : passengers.length === 0 ? (
+                  <Typography sx={{ px: 3, pb: 3, color: FAINT }}>Jelenleg senki nincs felszállva erre a járműre.</Typography>
+                ) : (
+                  <Box sx={{ maxHeight: 440, overflowY: 'auto', borderTop: `1px solid ${DIVIDER}` }}>
+                    {passengers.map((p) => (
+                      <ButtonBase
+                        key={p.id}
+                        onClick={() => setDetailsPerson(p)}
+                        sx={{
+                          display: 'flex',
+                          width: '100%',
+                          textAlign: 'left',
+                          alignItems: 'center',
+                          gap: 2,
+                          minHeight: 60,
+                          px: 3,
+                          py: 1.25,
+                          '& + &': { borderTop: `1px solid ${DIVIDER}` },
+                          '&:hover': { bgcolor: '#faf8f7' },
+                        }}
+                      >
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography sx={{ fontWeight: 650, fontSize: '0.98rem' }}>{p.full_name}</Typography>
+                          <Typography sx={{ fontSize: '0.85rem', color: MUTED }}>
+                            {[p.municipality?.name, p.phone].filter(Boolean).join(' · ') || '–'}
+                          </Typography>
+                        </Box>
+                        {(p.special_needs ?? []).length > 0 && (
+                          <Stack direction="row" spacing={0.5} sx={{ color: WARNING_TEXT }}>
+                            {(p.special_needs ?? []).map((n) => (
+                              <SpecialNeedIcon key={n.id} category={n.category} needType={n.type} needDescription={n.description} fontSize="small" />
+                            ))}
+                          </Stack>
+                        )}
+                        {p.registration && (
+                          <Typography sx={{ fontSize: '0.85rem', color: MUTED, display: { xs: 'none', sm: 'block' }, whiteSpace: 'nowrap' }}>
+                            {registrationStatusLabels[p.registration.status]}
+                          </Typography>
+                        )}
+                      </ButtonBase>
+                    ))}
+                  </Box>
+                )}
+              </Panel>
+
+              {/* Pozíció */}
+              <Panel
+                title="Pozíció"
+                hint={
+                  selectedTransport.last_position_at
+                    ? `Utolsó frissítés ${formatDistanceToNow(new Date(selectedTransport.last_position_at), { addSuffix: true, locale: hu })}.`
+                    : 'Valós GPS-integráció hiányában a pozíció szimulálható.'
+                }
+                action={
+                  <Button
+                    startIcon={<MyLocationIcon />}
+                    disabled={isSimulating}
+                    onClick={() => handleSimulatePosition(selectedTransport.id)}
+                    sx={{ minHeight: 44, borderRadius: '8px' }}
+                  >
+                    Pozíció szimulálása
+                  </Button>
+                }
+              >
+                {position ? (
+                  <Box sx={{ height: { xs: 240, sm: 300 }, borderRadius: '12px', overflow: 'hidden', border: `1px solid ${LINE}` }}>
+                    <MapContainer center={position} zoom={12} style={{ height: '100%', width: '100%' }}>
+                      <TileLayer
+                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
+                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                      />
+                      <MapRecenter lat={position[0]} lng={position[1]} />
+                      <Marker position={position} icon={busIcon}>
+                        <Popup>
+                          <strong>{selectedTransport.code}</strong>
+                        </Popup>
+                      </Marker>
+                    </MapContainer>
+                  </Box>
+                ) : (
+                  <Typography sx={{ color: FAINT }}>Még nincs rögzített pozíció ehhez a járműhöz.</Typography>
+                )}
+              </Panel>
+
+              {/* Import */}
+              <Panel
+                title="Szervezett utaslista importálása"
+                hint="A CSV első oszlopában szereplő okmányszámok alapján tömegesen felszállítja az előre regisztrált, egyező személyeket erre a járműre."
+              >
                 <Button
                   component="label"
                   variant="outlined"
-                  startIcon={<UploadFileIcon />}
+                  startIcon={<UploadFileOutlinedIcon />}
                   disabled={isImporting}
+                  sx={{ minHeight: 48, borderRadius: '8px', borderColor: LINE, color: INK }}
                 >
-                  {isImporting ? 'Importálás…' : 'Szervezett utaslista importálása (CSV)'}
+                  {isImporting ? 'Importálás…' : 'CSV fájl kiválasztása'}
                   <input
                     type="file"
                     accept=".csv,text/csv"
@@ -572,63 +663,20 @@ export function TransportPage() {
                     }}
                   />
                 </Button>
-                <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-                  A CSV első oszlopában szereplő okmányszámok alapján tömegesen felszállítja az előre
-                  regisztrált, egyező személyeket erre a járműre — nem kell egyenként beszkennelni a
-                  QR-kódjukat.
-                </Typography>
-              </Box>
+              </Panel>
+            </Box>
+          )}
+        </Box>
+      )}
 
-              {previewPerson && (
-                <Alert severity={previewPerson.special_needs && previewPerson.special_needs.length > 0 ? 'warning' : 'info'} icon={false}>
-                  <Stack spacing={1}>
-                    <Typography fontWeight={700}>{previewPerson.full_name}</Typography>
-                    <Typography variant="body2">Település: {previewPerson.municipality?.name ?? '–'}</Typography>
-                    <Typography variant="body2">Telefon: {previewPerson.phone ?? '–'}</Typography>
-                    <Typography variant="body2">Okmányszám: {previewPerson.id_document_number ?? '–'}</Typography>
-                    <Typography variant="body2">
-                      Státusz: {previewPerson.registration ? registrationStatusLabels[previewPerson.registration.status] : '–'}
-                    </Typography>
-                    {previewPerson.special_needs && previewPerson.special_needs.length > 0 && (
-                      <Stack direction="row" spacing={1} flexWrap="wrap">
-                        {previewPerson.special_needs.map((n) => (
-                          <Chip
-                            key={n.id}
-                            icon={<SpecialNeedIcon category={n.category} needType={n.type} needDescription={n.description} fontSize="small" />}
-                            label={specialNeedDetailLabel(n)}
-                            size="small"
-                            color="warning"
-                          />
-                        ))}
-                      </Stack>
-                    )}
-                    <Divider />
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                      <Button
-                        variant="contained"
-                        color="success"
-                        startIcon={<LoginIcon />}
-                        onClick={() => handleBoard()}
-                        disabled={isBusy}
-                      >
-                        Felszállás rögzítése
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        startIcon={<LogoutIcon />}
-                        onClick={handleAlight}
-                        disabled={isBusy}
-                      >
-                        Leszállás rögzítése
-                      </Button>
-                    </Stack>
-                  </Stack>
-                </Alert>
-              )}
-            </Stack>
-          </Paper>
-        )}
-      </Stack>
+      <QrScannerDialog
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(value) => {
+          setScannerOpen(false);
+          handleLookup(value);
+        }}
+      />
 
       {createOpen && (
         <TransportFormDialog
@@ -656,62 +704,73 @@ export function TransportPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Jármű törlése"
-        description={`Biztosan törli a(z) "${deleteTarget?.code}" járművet? A törlés csak akkor sikeres, ha jelenleg senki nincs a fedélzetén.`}
+        title="Szállítóeszköz törlése"
+        description={`Biztosan törli a(z) "${deleteTarget?.code}" szállítóeszközt? A törlés csak akkor sikeres, ha jelenleg senki nincs a fedélzetén.`}
         confirmLabel="Törlés"
         severity="error"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDeleteTransport}
       />
 
-      <Dialog open={!!detailsPerson} onClose={() => setDetailsPerson(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Utas adatai</DialogTitle>
-        <DialogContent>
-          {detailsPerson && (
-            <Stack spacing={1.5} sx={{ mt: 1 }}>
-              <Typography variant="h6" fontWeight={700}>{detailsPerson.full_name}</Typography>
-              <Typography variant="body2">Település: {detailsPerson.municipality?.name ?? '–'}</Typography>
-              <Typography variant="body2">Telefon: {detailsPerson.phone ?? '–'}</Typography>
-              <Typography variant="body2">Okmányszám: {detailsPerson.id_document_number ?? '–'}</Typography>
-              <Typography variant="body2">Születési hely/idő: {detailsPerson.birth_place ?? '–'} / {detailsPerson.birth_date ?? '–'}</Typography>
-              <Typography variant="body2">
-                Státusz: {detailsPerson.registration ? registrationStatusLabels[detailsPerson.registration.status] : '–'}
+      <Dialog
+        open={!!detailsPerson}
+        onClose={() => setDetailsPerson(null)}
+        fullWidth
+        maxWidth="xs"
+        slotProps={{ paper: { sx: { borderRadius: '16px' } } }}
+      >
+        {detailsPerson && (
+          <>
+            <DialogContent sx={{ pt: 3 }}>
+              <Typography sx={{ fontSize: '1.35rem', fontWeight: 700 }}>{detailsPerson.full_name}</Typography>
+              <Typography sx={{ fontSize: '0.9rem', color: MUTED, mb: 2 }}>
+                {detailsPerson.registration ? registrationStatusLabels[detailsPerson.registration.status] : 'Nincs regisztrációs állapot'}
               </Typography>
+              <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 2, rowGap: 1, fontSize: '0.92rem', '& dt': { color: MUTED }, '& dd': { m: 0, fontWeight: 600 } }}>
+                <dt>Település</dt>
+                <dd>{detailsPerson.municipality?.name ?? '–'}</dd>
+                <dt>Telefon</dt>
+                <dd>{detailsPerson.phone ?? '–'}</dd>
+                <dt>Okmányszám</dt>
+                <dd>{detailsPerson.id_document_number ?? '–'}</dd>
+                <dt>Születés</dt>
+                <dd>
+                  {detailsPerson.birth_place ?? '–'}, {detailsPerson.birth_date ?? '–'}
+                </dd>
+              </Box>
               {detailsPerson.special_needs && detailsPerson.special_needs.length > 0 && (
-                <Box>
-                  <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>Egyedi igények:</Typography>
-                  <Stack spacing={0.5}>
+                <Box sx={{ mt: 2, pt: 2, borderTop: `1px solid ${DIVIDER}` }}>
+                  <Typography sx={{ fontSize: '0.85rem', color: FAINT, mb: 0.75 }}>Egyedi igények</Typography>
+                  <Stack spacing={0.75}>
                     {detailsPerson.special_needs.map((n) => (
-                      <Stack key={n.id} direction="row" spacing={1} alignItems="center">
-                        <SpecialNeedIcon category={n.category} needType={n.type} needDescription={n.description} fontSize="small" color="secondary" />
-                        <Typography variant="body2">
+                      <Stack key={n.id} direction="row" spacing={1} alignItems="center" sx={{ fontSize: '0.92rem' }}>
+                        <SpecialNeedIcon category={n.category} needType={n.type} needDescription={n.description} fontSize="small" />
+                        <span>
                           {specialNeedDetailLabel(n)}
                           {n.type && n.description ? ` — ${n.description}` : ''}
-                        </Typography>
+                        </span>
                       </Stack>
                     ))}
                   </Stack>
                 </Box>
               )}
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDetailsPerson(null)}>Bezárás</Button>
-          {detailsPerson && (
-            <Button
-              variant="contained"
-              startIcon={<OpenInNewIcon />}
-              onClick={() => navigate(`/szemelyek/${detailsPerson.id}`)}
-            >
-              Tovább az adatlapra
-            </Button>
-          )}
-        </DialogActions>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+              <Button onClick={() => setDetailsPerson(null)} color="inherit" sx={{ height: 44 }}>
+                Bezárás
+              </Button>
+              <Button variant="contained" disableElevation startIcon={<OpenInNewIcon />} onClick={() => navigate(`/szemelyek/${detailsPerson.id}`)} sx={{ height: 44, borderRadius: '8px' }}>
+                Adatlap megnyitása
+              </Button>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
     </Box>
   );
 }
+
+/* ---------- létrehozás / szerkesztés ---------- */
 
 function TransportFormDialog({
   eventId,
@@ -732,11 +791,9 @@ function TransportFormDialog({
   const [destination, setDestination] = useState(transport?.destination ?? '');
   const [escortName, setEscortName] = useState(transport?.escort_name ?? '');
   const [departurePlannedAt, setDeparturePlannedAt] = useState<Date | null>(
-    transport?.departure_planned_at ? new Date(transport.departure_planned_at) : null
+    transport?.departure_planned_at ? new Date(transport.departure_planned_at) : null,
   );
-  const [arrivalPlannedAt, setArrivalPlannedAt] = useState<Date | null>(
-    transport?.arrival_planned_at ? new Date(transport.arrival_planned_at) : null
-  );
+  const [arrivalPlannedAt, setArrivalPlannedAt] = useState<Date | null>(transport?.arrival_planned_at ? new Date(transport.arrival_planned_at) : null);
   const [delayMinutes, setDelayMinutes] = useState(transport?.delay_minutes ? String(transport.delay_minutes) : '');
   const [routeChangeNote, setRouteChangeNote] = useState(transport?.route_change_note ?? '');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -754,7 +811,8 @@ function TransportFormDialog({
     }
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
     if (!code.trim()) return;
     setIsSubmitting(true);
     try {
@@ -771,80 +829,84 @@ function TransportFormDialog({
         route_change_note: routeChangeNote.trim() || undefined,
       };
       const saved = transport ? await updateTransport(transport.id, payload) : await createTransport(eventId, payload);
-      toast.success(transport ? 'Jármű frissítve.' : 'Jármű felvéve.');
+      toast.success(transport ? 'Szállítóeszköz frissítve.' : 'Szállítóeszköz felvéve.');
       onSaved(saved);
     } catch (err: unknown) {
       const apiMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(apiMessage ?? 'A jármű mentése nem sikerült.');
+      toast.error(apiMessage ?? 'A mentés nem sikerült.');
     } finally {
       setIsSubmitting(false);
     }
   }
 
+  const twoCols = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 } as const;
+
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{transport ? 'Szállítóeszköz szerkesztése' : 'Új szállítóeszköz'}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField
-            select
-            label="Flottajármű hozzárendelése (opcionális)"
-            fullWidth
-            value={vehicleId}
-            onChange={(e) => handleSelectVehicle(e.target.value)}
-          >
-            <MenuItem value="">Nincs (kézi bevitel)</MenuItem>
+    <FormDialog
+      title={transport ? 'Szállítóeszköz szerkesztése' : 'Új szállítóeszköz'}
+      subtitle="Egy kitelepítési járat ebben az eseményben. A járműflottából is választhat járművet."
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      submitLabel={transport ? 'Változások mentése' : 'Szállítóeszköz felvétele'}
+      isSubmitting={isSubmitting}
+    >
+      <FormSection title="Jármű">
+        <Stack spacing={2}>
+          <TextField select label="Jármű a flottából" fullWidth value={vehicleId} onChange={(e) => handleSelectVehicle(e.target.value)} helperText="Nem kötelező; a kiválasztott jármű kitölti a nevet és a kapacitást.">
+            <MenuItem value="">Nincs (kézi megadás)</MenuItem>
             {vehicles.map((v) => {
               const inUseElsewhere = v.active_assignment && v.active_assignment.transport_id !== transport?.id;
               return (
-                <MenuItem key={v.id} value={v.id} disabled={!!inUseElsewhere}>
+                <MenuItem key={v.id} value={v.id} disabled={!!inUseElsewhere} sx={{ minHeight: 44 }}>
                   {v.label} ({v.plate_number}){inUseElsewhere ? ` — foglalt: ${v.active_assignment?.event_name}` : ''}
                 </MenuItem>
               );
             })}
           </TextField>
-          <TextField label="Megnevezés" placeholder="pl. 1. sz. busz - Győr" required fullWidth value={code} onChange={(e) => setCode(e.target.value)} />
-          <TextField label="Kapacitás (opcionális)" type="number" fullWidth value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-          <TextField label="Indulási pont (opcionális)" fullWidth value={origin} onChange={(e) => setOrigin(e.target.value)} />
-          <TextField label="Célállomás (opcionális)" fullWidth value={destination} onChange={(e) => setDestination(e.target.value)} />
-          <TextField label="Kísérő neve (opcionális)" fullWidth value={escortName} onChange={(e) => setEscortName(e.target.value)} />
-          <DateTimePicker
-            label="Tervezett indulás (opcionális)"
-            value={departurePlannedAt}
-            onChange={setDeparturePlannedAt}
-            ampm={false}
-            format="yyyy.MM.dd HH:mm"
-            slotProps={{ textField: { fullWidth: true } }}
-          />
-          <DateTimePicker
-            label="Tervezett érkezés (opcionális)"
-            value={arrivalPlannedAt}
-            onChange={setArrivalPlannedAt}
-            ampm={false}
-            format="yyyy.MM.dd HH:mm"
-            slotProps={{ textField: { fullWidth: true } }}
-          />
+          <Box sx={{ ...twoCols, gridTemplateColumns: { xs: '1fr', sm: '1.6fr 1fr' } }}>
+            <TextField label="Megnevezés" placeholder="pl. 1. sz. busz – Győr" required fullWidth value={code} onChange={(e) => setCode(e.target.value)} />
+            <TextField
+              label="Kapacitás"
+              type="number"
+              fullWidth
+              value={capacity}
+              onChange={(e) => setCapacity(e.target.value)}
+              slotProps={{ input: { endAdornment: <InputAdornment position="end">fő</InputAdornment> } }}
+            />
+          </Box>
+        </Stack>
+      </FormSection>
+
+      <FormSection title="Útvonal">
+        <Stack spacing={2}>
+          <Box sx={twoCols}>
+            <TextField label="Indulási pont" fullWidth value={origin} onChange={(e) => setOrigin(e.target.value)} />
+            <TextField label="Célállomás" fullWidth value={destination} onChange={(e) => setDestination(e.target.value)} />
+          </Box>
+          <TextField label="Kísérő neve" fullWidth value={escortName} onChange={(e) => setEscortName(e.target.value)} sx={{ maxWidth: { sm: 420 } }} />
+        </Stack>
+      </FormSection>
+
+      <FormSection title="Időzítés">
+        <Box sx={twoCols}>
+          <DateTimePicker label="Tervezett indulás" value={departurePlannedAt} onChange={setDeparturePlannedAt} ampm={false} format="yyyy.MM.dd HH:mm" slotProps={{ textField: { fullWidth: true } }} />
+          <DateTimePicker label="Tervezett érkezés" value={arrivalPlannedAt} onChange={setArrivalPlannedAt} ampm={false} format="yyyy.MM.dd HH:mm" slotProps={{ textField: { fullWidth: true } }} />
+        </Box>
+      </FormSection>
+
+      <FormSection title="Késés és útvonalváltozás" hint="Csak akkor töltse ki, ha a járat késik vagy más útvonalon halad.">
+        <Box sx={{ ...twoCols, gridTemplateColumns: { xs: '1fr', sm: '180px 1fr' } }}>
           <TextField
-            label="Késés percben (opcionális)"
+            label="Késés"
             type="number"
             fullWidth
             value={delayMinutes}
             onChange={(e) => setDelayMinutes(e.target.value)}
+            slotProps={{ input: { endAdornment: <InputAdornment position="end">perc</InputAdornment> } }}
           />
-          <TextField
-            label="Útvonalváltozás megjegyzés (opcionális)"
-            fullWidth
-            value={routeChangeNote}
-            onChange={(e) => setRouteChangeNote(e.target.value)}
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onClose} color="inherit">Mégse</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={isSubmitting}>
-          {isSubmitting ? 'Mentés…' : 'Mentés'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          <TextField label="Megjegyzés" fullWidth value={routeChangeNote} onChange={(e) => setRouteChangeNote(e.target.value)} />
+        </Box>
+      </FormSection>
+    </FormDialog>
   );
 }
