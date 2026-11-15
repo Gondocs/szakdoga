@@ -17,15 +17,17 @@ describe('RiskBadge', () => {
     expect(screen.getByText(expectedLabel)).toBeInTheDocument();
   });
 
-  it('a "critical" szintet kiemelt (filled) jelvénnyel jeleníti meg, hogy szembetűnő legyen', () => {
+  it('a "critical" szintet vastagabb betűvel emeli ki, hogy szembetűnő legyen', () => {
     render(<RiskBadge level="critical" />);
 
-    expect(screen.getByText('Kritikus').closest('.MuiChip-root')).toHaveClass('MuiChip-filled');
+    const label = screen.getByText('Kritikus');
+    expect(label).toHaveAttribute('data-level', 'critical');
+    expect(label).toHaveStyle({ fontWeight: 800 });
   });
 
-  it('az alacsonyabb kockázati szinteket kereten (outlined) jeleníti meg', () => {
+  it('az alacsony kockázatot zöld szöveggel jeleníti meg', () => {
     render(<RiskBadge level="low" />);
 
-    expect(screen.getByText('Alacsony').closest('.MuiChip-root')).toHaveClass('MuiChip-outlined');
+    expect(screen.getByText('Alacsony')).toHaveStyle({ color: '#1d6b3a' });
   });
 });
