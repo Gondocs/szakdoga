@@ -1,334 +1,354 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Box,
-  Typography,
-  Paper,
-  Stack,
-  Button,
-  Chip,
-  Checkbox,
-  LinearProgress,
-  CircularProgress,
-  TextField,
-  MenuItem,
-  InputAdornment,
-  IconButton,
-  Tooltip,
-  Menu,
-  ListItemIcon,
-  ListItemText,
-  Alert,
-} from '@mui/material';
-import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { Box, Typography, Stack, Button, Checkbox, TextField, MenuItem, InputAdornment } from '@mui/material';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import SearchIcon from '@mui/icons-material/Search';
-import PhoneIcon from '@mui/icons-material/Phone';
+import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
 import AccessibleIcon from '@mui/icons-material/Accessible';
-import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
-import HomeWorkIcon from '@mui/icons-material/HomeWork';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import PrintIcon from '@mui/icons-material/Print';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import type { ShelterWithRisk } from '../../types';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined';
+import WaterDropOutlinedIcon from '@mui/icons-material/WaterDropOutlined';
+import RestaurantOutlinedIcon from '@mui/icons-material/RestaurantOutlined';
+import ShowerOutlinedIcon from '@mui/icons-material/ShowerOutlined';
+import ChildCareOutlinedIcon from '@mui/icons-material/ChildCareOutlined';
+import PsychologyOutlinedIcon from '@mui/icons-material/PsychologyOutlined';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import type { RiskLevel, ShelterWithRisk } from '../../types';
 import { fetchShelters } from '../../lib/api/endpoints';
-import { EmptyState } from '../../components/ui/EmptyState';
-import { KpiCard } from '../../components/ui/KpiCard';
-import { RiskBadge } from '../../components/ui/RiskBadge';
 import { ShelterRosterPrintDialog } from '../../components/ShelterRosterPrintDialog';
 import { BulkShelterRosterPrintDialog } from '../../components/BulkShelterRosterPrintDialog';
+import { UnderlineTabs } from '../../components/ui/UnderlineTabs';
+import {
+  RecordCard,
+  RecordCardActions,
+  RecordCardDetails,
+  RecordCardFigure,
+  RecordCardFigures,
+  RecordCardHeader,
+  RecordCardSection,
+  RecordCardSkeleton,
+} from '../../components/ui/RecordCard';
+import { FAINT, INK, INK_MUTED, MUTED, SUCCESS_TEXT, WARNING_TEXT, aboveCardSx, controlSx, recordListSx } from '../../components/ui/recordCardStyles';
 import { useAuth } from '../auth/AuthContext';
 
 type SortKey = 'name' | 'utilization_desc' | 'risk_desc' | 'free_capacity_desc';
+type FilterKey = 'all' | 'hasRoom' | 'attention';
 
 const sortLabels: Record<SortKey, string> = {
   name: 'Név szerint',
-  utilization_desc: 'Telítettség szerint (csökkenő)',
-  risk_desc: 'Kockázat szerint (csökkenő)',
-  free_capacity_desc: 'Szabad kapacitás szerint (csökkenő)',
+  utilization_desc: 'Telítettség szerint',
+  risk_desc: 'Kockázat szerint',
+  free_capacity_desc: 'Szabad hely szerint',
 };
 
-const riskRank: Record<ShelterWithRisk['risk_level'], number> = {
-  low: 0,
-  medium: 1,
-  high: 2,
-  critical: 3,
+const riskRank: Record<RiskLevel, number> = { low: 0, medium: 1, high: 2, critical: 3 };
+
+const riskLabels: Record<RiskLevel, string> = {
+  low: 'Alacsony kockázat',
+  medium: 'Közepes kockázat',
+  high: 'Magas kockázat',
+  critical: 'Kritikus',
 };
 
-const progressColor: Record<ShelterWithRisk['risk_level'], 'success' | 'warning' | 'error'> = {
-  low: 'success',
-  medium: 'warning',
-  high: 'error',
-  critical: 'error',
+const riskColors: Record<RiskLevel, string> = {
+  low: SUCCESS_TEXT,
+  medium: WARNING_TEXT,
+  high: '#a3172b',
+  critical: '#a3172b',
 };
+
+const numberFormat = new Intl.NumberFormat('hu-HU');
+
+const SHELTER_DETAILS_COLUMNS = { xs: '1fr', md: '300px 150px minmax(0, 1fr)' };
+
+function features(s: ShelterWithRisk['shelter']): { key: string; label: string; icon: ReactNode }[] {
+  const list: { key: string; label: string; icon: ReactNode }[] = [];
+  if (s.accessible_capacity > 0) list.push({ key: 'acc', label: `${s.accessible_capacity} akadálymentes hely`, icon: <AccessibleIcon /> });
+  if (s.medical_support_available) list.push({ key: 'med', label: 'Egészségügy', icon: <LocalHospitalOutlinedIcon /> });
+  if (s.drinking_water_available) list.push({ key: 'water', label: 'Ivóvíz', icon: <WaterDropOutlinedIcon /> });
+  if (s.meals_available) list.push({ key: 'meals', label: 'Étkeztetés', icon: <RestaurantOutlinedIcon /> });
+  if (s.hygiene_facilities_available) list.push({ key: 'hyg', label: 'Higiénia', icon: <ShowerOutlinedIcon /> });
+  if (s.childcare_available) list.push({ key: 'child', label: 'Gyermekellátás', icon: <ChildCareOutlinedIcon /> });
+  if (s.psychological_support_available) list.push({ key: 'psy', label: 'Lelki segítség', icon: <PsychologyOutlinedIcon /> });
+  return list;
+}
+
+function formatLocation(s: ShelterWithRisk['shelter']): string {
+  const municipality = s.municipality?.trim() ?? '';
+  const address = s.address?.trim() ?? '';
+  if (!address) return municipality;
+  if (!municipality || address.toLocaleLowerCase('hu').includes(municipality.toLocaleLowerCase('hu'))) return address;
+  return `${municipality}, ${address}`;
+}
 
 export function ShelterListPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canBulkPrint = user?.role?.code === 'admin' || user?.role?.code === 'manager';
+  const roleCode = user?.role?.code;
+  const canBulkPrint = roleCode === 'admin' || roleCode === 'manager';
+  const canOperate = roleCode !== 'auditor';
   const [shelters, setShelters] = useState<ShelterWithRisk[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
+  const [filter, setFilter] = useState<FilterKey>('all');
   const [rosterShelter, setRosterShelter] = useState<ShelterWithRisk | null>(null);
-  const [menuState, setMenuState] = useState<{ anchor: HTMLElement; shelter: ShelterWithRisk } | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkRosterOpen, setBulkRosterOpen] = useState(false);
 
   useEffect(() => {
     if (!eventId) return;
-    fetchShelters(eventId).then(setShelters).finally(() => setIsLoading(false));
+    fetchShelters(eventId)
+      .then(setShelters)
+      .finally(() => setIsLoading(false));
   }, [eventId]);
 
-  // Névre/településre szűrjük a befogadóhelyeket, majd a kiválasztott
-  // szempont szerint (kihasználtság, kockázat, szabad kapacitás vagy név)
-  // csökkenő/ábécé sorrendbe rendezzük
-  const visibleShelters = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    const filtered = term
-      ? shelters.filter(
-          (s) => s.shelter.name.toLowerCase().includes(term) || (s.shelter.municipality ?? '').toLowerCase().includes(term)
-        )
-      : shelters;
+  const filters: Record<FilterKey, (s: ShelterWithRisk) => boolean> = {
+    all: () => true,
+    hasRoom: (s) => s.capacity_limit - s.checked_in_count > 0,
+    attention: (s) => riskRank[s.risk_level] >= 1,
+  };
 
-    const sorted = [...filtered];
+  const searched = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('hu');
+    if (!term) return shelters;
+    return shelters.filter((s) => [s.shelter.name, s.shelter.municipality ?? '', s.shelter.address ?? ''].some((v) => v.toLocaleLowerCase('hu').includes(term)));
+  }, [shelters, search]);
+
+  const visible = useMemo(() => {
+    const list = searched.filter(filters[filter]);
     switch (sortKey) {
       case 'utilization_desc':
-        sorted.sort((a, b) => b.utilization - a.utilization);
-        break;
+        return list.sort((a, b) => b.utilization - a.utilization);
       case 'risk_desc':
-        sorted.sort((a, b) => riskRank[b.risk_level] - riskRank[a.risk_level]);
-        break;
+        return list.sort((a, b) => riskRank[b.risk_level] - riskRank[a.risk_level] || b.utilization - a.utilization);
       case 'free_capacity_desc':
-        sorted.sort((a, b) => (b.capacity_limit - b.checked_in_count) - (a.capacity_limit - a.checked_in_count));
-        break;
+        return list.sort((a, b) => b.capacity_limit - b.checked_in_count - (a.capacity_limit - a.checked_in_count));
       default:
-        sorted.sort((a, b) => a.shelter.name.localeCompare(b.shelter.name, 'hu'));
+        return list.sort((a, b) => a.shelter.name.localeCompare(b.shelter.name, 'hu'));
     }
-    return sorted;
-  }, [shelters, search, sortKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searched, sortKey, filter]);
 
-  // Az összes befogadóhely kapacitás- és foglaltsági adatainak
-  // összesítése a KPI-kártyákhoz
-  const summary = useMemo(() => {
-    const totalCapacity = shelters.reduce((sum, s) => sum + s.capacity_limit, 0);
-    const totalOccupied = shelters.reduce((sum, s) => sum + s.checked_in_count, 0);
-    return {
-      count: shelters.length,
-      totalCapacity,
-      totalOccupied,
-      warnCount: shelters.filter((s) => s.risk_level === 'medium').length,
-      critCount: shelters.filter((s) => s.risk_level === 'high' || s.risk_level === 'critical').length,
-    };
+  const totals = useMemo(() => {
+    const capacity = shelters.reduce((sum, s) => sum + s.capacity_limit, 0);
+    const occupied = shelters.reduce((sum, s) => sum + s.checked_in_count, 0);
+    return { capacity, occupied, free: Math.max(0, capacity - occupied) };
   }, [shelters]);
 
   function toggleSelected(id: number) {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }
 
   const selectedShelters = shelters.filter((s) => selected.has(s.event_shelter_id));
+  const canPrintFor = (s: ShelterWithRisk) => roleCode === 'admin' || roleCode === 'manager' || user?.shelter_id === s.shelter.id;
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
+  const summary = isLoading
+    ? ' '
+    : shelters.length === 0
+      ? 'Még nincs befogadóhely rendelve az eseményhez.'
+      : `${shelters.length} befogadóhely · ${numberFormat.format(totals.occupied)} / ${numberFormat.format(totals.capacity)} fő bent · ${numberFormat.format(totals.free)} szabad hely`;
 
   return (
-    <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5} sx={{ mb: 3 }}>
-        <Typography variant="h4" fontWeight={700}>Befogadóhelyek</Typography>
-        <Button variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => navigate(`/esemenyek/${eventId}/erkeztetes`)}>
-          QR érkeztetés
-        </Button>
-      </Stack>
-
-      {shelters.length > 0 && (
-        <Stack direction="row" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
-          <KpiCard label="Helyszín" value={summary.count} icon={<HomeWorkIcon fontSize="small" />} />
-          <KpiCard label="Foglalt / Kapacitás" value={`${summary.totalOccupied} / ${summary.totalCapacity}`} icon={<PeopleAltIcon fontSize="small" />} />
-          <KpiCard label="Közepes kockázatú" value={summary.warnCount} icon={<WarningAmberIcon fontSize="small" />} />
-          <KpiCard label="Magas/kritikus kockázatú" value={summary.critCount} icon={<WarningAmberIcon fontSize="small" />} />
-        </Stack>
-      )}
+    <Box sx={{ color: INK }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 3, mb: 4 }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Befogadóhelyek
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: MUTED }}>{summary}</Typography>
+        </Box>
+        {canOperate && (
+          <Button
+            variant="contained"
+            disableElevation
+            startIcon={<QrCodeScannerIcon />}
+            onClick={() => navigate(`/esemenyek/${eventId}/erkeztetes`)}
+            sx={{ height: 48, px: 2.5, borderRadius: '8px', fontSize: '0.95rem', width: { xs: '100%', sm: 'auto' } }}
+          >
+            QR érkeztetés
+          </Button>
+        )}
+      </Box>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 3 }}>
         <TextField
-          placeholder="Keresés név vagy település alapján…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          size="small"
-          fullWidth
-          sx={{ maxWidth: { sm: 360 } }}
-          InputProps={{
-            startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+          placeholder="Keresés név, település vagy cím alapján"
+          sx={{ ...controlSx, flex: 1, maxWidth: { sm: 420 } }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+            htmlInput: { 'aria-label': 'Keresés név, település vagy cím alapján', type: 'search' },
           }}
         />
-        <TextField select label="Rendezés" size="small" value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} sx={{ minWidth: 220 }}>
+        <TextField select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} sx={{ ...controlSx, minWidth: 210 }} slotProps={{ htmlInput: { 'aria-label': 'Rendezés' } }}>
           {(Object.keys(sortLabels) as SortKey[]).map((key) => (
-            <MenuItem key={key} value={key}>{sortLabels[key]}</MenuItem>
+            <MenuItem key={key} value={key} sx={{ minHeight: 48 }}>
+              {sortLabels[key]}
+            </MenuItem>
           ))}
         </TextField>
       </Stack>
 
+      <Box sx={{ mb: 3 }}>
+        <UnderlineTabs<FilterKey>
+          ariaLabel="Befogadóhelyek szűrése"
+          value={filter}
+          onChange={setFilter}
+          tabs={[
+            { key: 'all', label: 'Mind', count: searched.length },
+            { key: 'hasRoom', label: 'Van szabad hely', count: searched.filter(filters.hasRoom).length },
+            { key: 'attention', label: 'Figyelmet igényel', count: searched.filter(filters.attention).length },
+          ]}
+        />
+      </Box>
+
       {canBulkPrint && selected.size > 0 && (
-        <Alert
-          severity="info"
-          sx={{ mb: 2 }}
-          action={
-            <Stack direction="row" spacing={1}>
-              <Button size="small" color="inherit" startIcon={<PrintIcon fontSize="small" />} onClick={() => setBulkRosterOpen(true)}>
-                Nyomtatható névsor
-              </Button>
-              <Button size="small" color="inherit" onClick={() => setSelected(new Set())}>
-                Kijelölés törlése
-              </Button>
-            </Stack>
-          }
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          alignItems={{ sm: 'center' }}
+          justifyContent="space-between"
+          spacing={1.5}
+          sx={{ mb: 2, px: 2.5, py: 1.5, bgcolor: INK, color: '#fff', borderRadius: '12px' }}
         >
-          {selected.size} befogadóhely kijelölve.
-        </Alert>
+          <Typography sx={{ fontWeight: 600 }}>{selected.size} befogadóhely kijelölve</Typography>
+          <Stack direction="row" spacing={1}>
+            <Button startIcon={<PrintOutlinedIcon />} onClick={() => setBulkRosterOpen(true)} sx={{ color: '#fff', bgcolor: 'rgba(255,255,255,0.12)', '&:hover': { bgcolor: 'rgba(255,255,255,0.2)' } }}>
+              Nyomtatható névsor
+            </Button>
+            <Button onClick={() => setSelected(new Set())} sx={{ color: 'rgba(255,255,255,0.8)' }}>
+              Kijelölés törlése
+            </Button>
+          </Stack>
+        </Stack>
       )}
 
-      <Stack spacing={1.25}>
-        {visibleShelters.map((s) => {
-          const utilizationPct = Math.round(s.utilization * 100);
-          return (
-            <Paper
-              key={s.event_shelter_id}
-              variant="outlined"
-              sx={{
-                p: 2.5,
-                cursor: 'pointer',
-                transition: 'box-shadow 0.15s, border-color 0.15s',
-                '&:hover': { boxShadow: 2, borderColor: 'primary.main' },
-              }}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${s.shelter.id}`)}
-            >
-              <Stack
-                direction={{ xs: 'column', md: 'row' }}
-                spacing={{ xs: 2, md: 3 }}
-                alignItems={{ xs: 'stretch', md: 'center' }}
+      {isLoading ? (
+        <Box sx={recordListSx}>
+          {[0, 1].map((i) => (
+            <RecordCardSkeleton key={i} />
+          ))}
+        </Box>
+      ) : visible.length === 0 ? (
+        <Box key={`empty-${filter}`} className="stagger-in">
+          <Box sx={{ p: 3, border: '1px dashed #d6cfce', borderRadius: '14px' }}>
+            <Typography sx={{ fontWeight: 600 }}>
+              {shelters.length === 0 ? 'Nincs befogadóhely hozzárendelve az eseményhez.' : 'Nincs a feltételeknek megfelelő befogadóhely.'}
+            </Typography>
+            <Typography sx={{ fontSize: '0.95rem', color: MUTED, mt: 0.5 }}>
+              {shelters.length === 0
+                ? 'Befogadóhelyet az esemény szerkesztésével (Áttekintés › ⋯ › Esemény szerkesztése) lehet hozzárendelni.'
+                : 'Próbáljon más keresőszót, vagy válassza a „Mind” fület.'}
+            </Typography>
+          </Box>
+        </Box>
+      ) : (
+        <Box key={`${filter}-${sortKey}`} role="tabpanel" sx={recordListSx} className="stagger-in">
+          {visible.map((s) => {
+            const pct = Math.round(s.utilization * 100);
+            const free = Math.max(0, s.capacity_limit - s.checked_in_count);
+            const feats = features(s.shelter);
+            const listUrl = `/esemenyek/${eventId}/szemelyek?shelter_id=${s.shelter.id}`;
+            const phone = s.shelter.contact_phone ? (
+              <Box
+                component="a"
+                href={`tel:${s.shelter.contact_phone.replace(/\s/g, '')}`}
+                sx={{ ...aboveCardSx, display: 'inline-flex', alignItems: 'center', gap: 0.5, minHeight: 32, color: INK, fontWeight: 600, textDecoration: 'none', '&:hover': { textDecoration: 'underline' }, '& svg': { fontSize: 16, color: MUTED } }}
               >
-                <Box sx={{ flex: '1 1 220px', minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-                  {canBulkPrint && (
-                    <Checkbox
-                      size="small"
-                      checked={selected.has(s.event_shelter_id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => toggleSelected(s.event_shelter_id)}
-                      sx={{ mt: -0.5 }}
-                    />
-                  )}
-                  <Box sx={{ minWidth: 0 }}>
-                    <Tooltip title={s.shelter.name}>
-                      <Typography variant="subtitle1" fontWeight={700} noWrap>{s.shelter.name}</Typography>
-                    </Tooltip>
-                    <Typography variant="body2" color="text.secondary" noWrap>
-                      {s.shelter.municipality ? `${s.shelter.municipality}, ` : ''}{s.shelter.address}
-                    </Typography>
-                  </Box>
-                </Box>
+                <PhoneOutlinedIcon />
+                {s.shelter.contact_phone}
+              </Box>
+            ) : null;
 
-                <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ mb: 0.5 }}>
-                    Foglalt / Kapacitás: <strong>{s.checked_in_count} / {s.capacity_limit}</strong> ({utilizationPct}%)
-                  </Typography>
-                  <LinearProgress
-                    variant="determinate"
-                    value={Math.min(utilizationPct, 100)}
-                    color={progressColor[s.risk_level]}
-                    sx={{ height: 6, borderRadius: 3 }}
-                  />
-                </Box>
+            return (
+              <RecordCard key={s.event_shelter_id} interactive>
+                <RecordCardHeader
+                  leading={
+                    canBulkPrint ? (
+                      <Checkbox
+                        checked={selected.has(s.event_shelter_id)}
+                        onChange={() => toggleSelected(s.event_shelter_id)}
+                        slotProps={{ input: { 'aria-label': `${s.shelter.name} kijelölése` } }}
+                        sx={{ ...aboveCardSx, m: -1 }}
+                      />
+                    ) : undefined
+                  }
+                  status={{ label: riskLabels[s.risk_level], color: riskColors[s.risk_level] }}
+                  title={s.shelter.name}
+                  subtitle={[formatLocation(s.shelter), phone]}
+                  href={listUrl}
+                  openLabel={`${s.shelter.name} – bent lévők listája`}
+                />
 
-                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center" sx={{ flex: '1 1 260px', rowGap: 1 }}>
-                  <RiskBadge level={s.risk_level} />
-                  {s.shelter.medical_support_available && (
-                    <Chip icon={<LocalHospitalIcon />} label="Egészségügyi" size="small" />
-                  )}
-                  {s.shelter.accessible_capacity > 0 && (
-                    <Chip icon={<AccessibleIcon />} label={`${s.shelter.accessible_capacity} akadálymentes`} size="small" />
-                  )}
-                  {s.shelter.contact_phone && (
-                    <Chip icon={<PhoneIcon />} label={s.shelter.contact_phone} size="small" variant="outlined" />
-                  )}
-                </Stack>
+                <RecordCardDetails columns={SHELTER_DETAILS_COLUMNS}>
+                  <RecordCardFigures>
+                    <RecordCardFigure label="Bent" value={numberFormat.format(s.checked_in_count)} unit="fő" />
+                    <RecordCardFigure label="Kapacitás" value={numberFormat.format(s.capacity_limit)} unit="fő" />
+                    <RecordCardFigure label="Szabad" value={free === 0 ? '0' : numberFormat.format(free)} unit="hely" color={free === 0 ? '#a3172b' : undefined} />
+                  </RecordCardFigures>
 
-                <Stack
-                  direction="row"
-                  spacing={0.5}
-                  alignItems="center"
-                  justifyContent={{ xs: 'flex-end', md: 'flex-start' }}
-                  sx={{ flexShrink: 0 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<PeopleAltIcon fontSize="small" />}
-                    onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${s.shelter.id}`)}
-                  >
-                    Kik vannak itt
+                  <RecordCardSection label="Telítettség">
+                    <Typography sx={{ fontSize: '1.7rem', fontWeight: 700, lineHeight: 1.1, color: riskColors[s.risk_level], fontVariantNumeric: 'tabular-nums' }}>{pct}%</Typography>
+                  </RecordCardSection>
+
+                  <RecordCardSection label="Adottságok">
+                    {feats.length === 0 ? (
+                      <Typography sx={{ fontSize: '0.9rem', color: FAINT }}>Nincs megadva</Typography>
+                    ) : (
+                      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexWrap: 'wrap', columnGap: 2, rowGap: 0.75 }}>
+                        {feats.map((f) => (
+                          <Box component="li" key={f.key} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: '0.9rem', color: INK_MUTED, '& svg': { fontSize: 18, color: MUTED } }}>
+                            {f.icon}
+                            {f.label}
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+                  </RecordCardSection>
+                </RecordCardDetails>
+
+                <RecordCardActions>
+                  <Button component={RouterLink} to={listUrl} variant="contained" disableElevation endIcon={<ArrowForwardIcon />} sx={{ minHeight: 44, px: 2, mr: 1, borderRadius: '8px' }}>
+                    Bent lévők listája
                   </Button>
-                  <IconButton size="small" onClick={(e) => setMenuState({ anchor: e.currentTarget, shelter: s })}>
-                    <MoreVertIcon fontSize="small" />
-                  </IconButton>
-                </Stack>
-              </Stack>
-            </Paper>
-          );
-        })}
-        {visibleShelters.length === 0 && (
-          <Paper variant="outlined">
-            <EmptyState
-              title={shelters.length === 0 ? 'Nincs befogadóhely hozzárendelve az eseményhez' : 'Nincs a keresésnek megfelelő befogadóhely'}
-            />
-          </Paper>
-        )}
-      </Stack>
-
-      <Menu anchorEl={menuState?.anchor ?? null} open={!!menuState} onClose={() => setMenuState(null)}>
-        <MenuItem
-          onClick={() => {
-            if (menuState) navigate(`/esemenyek/${eventId}/erkeztetes?shelter_id=${menuState.shelter.shelter.id}`);
-            setMenuState(null);
-          }}
-        >
-          <ListItemIcon><QrCodeScannerIcon fontSize="small" /></ListItemIcon>
-          <ListItemText>QR érkeztetés</ListItemText>
-        </MenuItem>
-        {menuState && (user?.role?.code === 'admin' || user?.role?.code === 'manager' || user?.shelter_id === menuState.shelter.shelter.id) && (
-          <MenuItem
-            onClick={() => {
-              setRosterShelter(menuState.shelter);
-              setMenuState(null);
-            }}
-          >
-            <ListItemIcon><PrintIcon fontSize="small" /></ListItemIcon>
-            <ListItemText>Nyomtatható névsor</ListItemText>
-          </MenuItem>
-        )}
-      </Menu>
-
-      {rosterShelter && eventId && (
-        <ShelterRosterPrintDialog
-          open
-          onClose={() => setRosterShelter(null)}
-          eventId={eventId}
-          shelter={rosterShelter}
-        />
+                  {canOperate && (
+                    <Button
+                      component={RouterLink}
+                      to={`/esemenyek/${eventId}/erkeztetes?shelter_id=${s.shelter.id}`}
+                      startIcon={<QrCodeScannerIcon />}
+                      sx={{ minHeight: 44, px: 1.5, color: INK, '& .MuiButton-startIcon': { color: MUTED } }}
+                    >
+                      QR érkeztetés ide
+                    </Button>
+                  )}
+                  {canPrintFor(s) && (
+                    <Button onClick={() => setRosterShelter(s)} startIcon={<PrintOutlinedIcon />} sx={{ minHeight: 44, px: 1.5, color: INK, '& .MuiButton-startIcon': { color: MUTED } }}>
+                      Nyomtatható névsor
+                    </Button>
+                  )}
+                </RecordCardActions>
+              </RecordCard>
+            );
+          })}
+        </Box>
       )}
 
-      {bulkRosterOpen && eventId && (
-        <BulkShelterRosterPrintDialog
-          open
-          onClose={() => setBulkRosterOpen(false)}
-          eventId={eventId}
-          shelters={selectedShelters}
-        />
-      )}
+      {rosterShelter && eventId && <ShelterRosterPrintDialog open onClose={() => setRosterShelter(null)} eventId={eventId} shelter={rosterShelter} />}
+
+      {bulkRosterOpen && eventId && <BulkShelterRosterPrintDialog open onClose={() => setBulkRosterOpen(false)} eventId={eventId} shelters={selectedShelters} />}
     </Box>
   );
 }
