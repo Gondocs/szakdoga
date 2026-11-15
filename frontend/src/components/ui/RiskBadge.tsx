@@ -1,4 +1,4 @@
-import { Chip } from '@mui/material';
+import { Typography } from '@mui/material';
 import type { RiskLevel } from '../../types';
 
 const labels: Record<RiskLevel, string> = {
@@ -8,21 +8,27 @@ const labels: Record<RiskLevel, string> = {
   critical: 'Kritikus',
 };
 
-const colors: Record<RiskLevel, 'success' | 'warning' | 'error'> = {
-  low: 'success',
-  medium: 'warning',
-  high: 'error',
-  critical: 'error',
+/* Színes szöveg buborék nélkül; a kritikus szint félkövér, hogy kiemelkedjen. */
+const textColors: Record<RiskLevel, string> = {
+  low: '#1d6b3a',
+  medium: '#8a4b08',
+  high: '#a3172b',
+  critical: '#a3172b',
 };
 
 export function RiskBadge({ level }: { level: RiskLevel }) {
   return (
-    <Chip
-      label={labels[level]}
-      color={colors[level]}
-      size="small"
-      variant={level === 'critical' ? 'filled' : 'outlined'}
-      sx={level === 'critical' ? { fontWeight: 700 } : undefined}
-    />
+    <Typography
+      component="span"
+      data-level={level}
+      sx={{
+        fontSize: '0.875rem',
+        fontWeight: level === 'critical' ? 800 : 600,
+        color: textColors[level],
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {labels[level]}
+    </Typography>
   );
 }
