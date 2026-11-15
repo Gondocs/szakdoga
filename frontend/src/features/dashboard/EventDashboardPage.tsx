@@ -1,10 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box,
   Typography,
   Stack,
-  Paper,
   Table,
   TableHead,
   TableBody,
@@ -12,32 +11,29 @@ import {
   TableCell,
   TableContainer,
   Button,
-  CircularProgress,
-  LinearProgress,
+  ButtonBase,
+  Skeleton,
   TextField,
   InputAdornment,
   IconButton,
-  Tooltip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   MenuItem,
 } from '@mui/material';
-import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
-import GroupsIcon from '@mui/icons-material/Groups';
-import HomeIcon from '@mui/icons-material/Home';
-import HomeWorkIcon from '@mui/icons-material/HomeWork';
-import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
-import HotelIcon from '@mui/icons-material/Hotel';
+import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
+import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
+import DirectionsBusOutlinedIcon from '@mui/icons-material/DirectionsBusOutlined';
+import HotelOutlinedIcon from '@mui/icons-material/HotelOutlined';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import LinkIcon from '@mui/icons-material/Link';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import AddIcon from '@mui/icons-material/Add';
 import DownloadIcon from '@mui/icons-material/Download';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import PersonSearchOutlinedIcon from '@mui/icons-material/PersonSearchOutlined';
+import RestaurantOutlinedIcon from '@mui/icons-material/RestaurantOutlined';
+import NoMealsOutlinedIcon from '@mui/icons-material/NoMealsOutlined';
+import BedOutlinedIcon from '@mui/icons-material/BedOutlined';
+import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import { toast } from 'react-toastify';
 import type { DashboardData, EvacuationEvent, RiskLevel, Shelter, SpecialNeedCategory } from '../../types';
 import {
@@ -50,9 +46,12 @@ import {
   type StockForecastData,
 } from '../../lib/api/endpoints';
 import { ErrorState } from '../../components/ui/ErrorState';
-import { KpiCard } from '../../components/ui/KpiCard';
 import { RiskBadge } from '../../components/ui/RiskBadge';
 import { HelpTip } from '../../components/ui/HelpTip';
+import { Panel, FigureGrid } from '../../components/ui/Panel';
+import { RecordCardMenu } from '../../components/ui/RecordCard';
+import { FormDialog, FormSection } from '../../components/ui/FormDialog';
+import { DIVIDER, FAINT, INK, LINE, MUTED, WARNING_TEXT } from '../../components/ui/recordCardStyles';
 import { GettingStartedCard } from './GettingStartedCard';
 import { EventStatusBadge } from '../events/EventStatusBadge';
 import { useAuth } from '../auth/AuthContext';
@@ -61,12 +60,52 @@ import { SpecialNeedIcon } from '../../components/ui/SpecialNeedIcon';
 import { DashboardCharts } from './DashboardCharts';
 import { connectEcho } from '../../lib/echo';
 
-const riskBarColor: Record<RiskLevel, string> = {
-  low: 'success.main',
-  medium: 'warning.main',
-  high: 'error.main',
-  critical: 'error.dark',
+const numberFormat = new Intl.NumberFormat('hu-HU');
+
+const riskTextColor: Record<RiskLevel, string> = {
+  low: INK,
+  medium: WARNING_TEXT,
+  high: '#a3172b',
+  critical: '#a3172b',
 };
+
+const DAY_MS = 86_400_000;
+
+/** Kattintható szám a táblázatban (a pontozott aláhúzás helyett rendes link-stílus). */
+function NumberLink({ value, onClick }: { value: number; onClick: () => void }) {
+  if (value === 0) return <>{value}</>;
+  return (
+    <ButtonBase
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      sx={{
+        font: 'inherit',
+        fontWeight: 700,
+        color: 'primary.main',
+        borderRadius: '4px',
+        px: 0.5,
+        mx: -0.5,
+        '&:hover': { textDecoration: 'underline' },
+        '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+      }}
+    >
+      {value}
+    </ButtonBase>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <Box aria-hidden="true">
+      <Skeleton width="45%" height={44} />
+      <Skeleton width="25%" height={24} sx={{ mb: 3 }} />
+      <Skeleton variant="rounded" height={200} sx={{ borderRadius: '12px', mb: 3 }} />
+      <Skeleton variant="rounded" height={280} sx={{ borderRadius: '14px' }} />
+    </Box>
+  );
+}
 
 export function EventDashboardPage() {
   const { eventId } = useParams<{ eventId: string }>();
@@ -74,12 +113,12 @@ export function EventDashboardPage() {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [event, setEvent] = useState<EvacuationEvent | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [stockForecast, setStockForecast] = useState<StockForecastData | null>(null);
 
   const canEditEvent = user?.role?.code === 'admin' || user?.role?.code === 'manager';
+  const canOperate = user?.role?.code !== 'auditor';
 
   function reload() {
     if (!eventId) return;
@@ -89,9 +128,7 @@ export function EventDashboardPage() {
   }
 
   useEffect(() => {
-    setIsLoading(true);
     reload();
-    setIsLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId]);
 
@@ -102,15 +139,11 @@ export function EventDashboardPage() {
   // több, egymással összefüggő tényezőt kombinál — a duplikált
   // kliensoldali logika könnyen szinkronizálatlanná válna. Ehelyett a
   // push-esemény csak triggerként szolgál egy azonnali, célzott
-  // frissítéshez: a felhasználó élményében ez ugyanúgy "real-time", csak a
-  // számítás továbbra is a backend egyetlen, megbízható forrásából jön.
+  // frissítéshez.
   //
   // A csatornát magát NEM hagyjuk el (leaveChannel) ennek a komponensnek a
   // cleanupjában: az EventSubNav (EventLayout.tsx) ugyanezen a csatornán,
-  // de a teljes esemény-munkamenet alatt állandóan feliratkozva van — ha
-  // itt bezárnánk a csatornát minden aloldal-váltáskor, azzal az
-  // EventSubNav feliratkozását is megszakítanánk. Csak a saját listenert
-  // vesszük le.
+  // de a teljes esemény-munkamenet alatt állandóan feliratkozva van.
   useEffect(() => {
     if (!eventId) return;
 
@@ -132,234 +165,214 @@ export function EventDashboardPage() {
     toast.info('Előregisztrációs link a vágólapra másolva.');
   }
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
   if (error) return <ErrorState message={error} />;
-  if (!data || !eventId) return null;
+  if (!data || !eventId) return <DashboardSkeleton />;
+
+  const go = (path: string) => () => navigate(`/esemenyek/${eventId}/${path}`);
+  const day = event?.starts_at && event.status === 'active' ? Math.floor((Date.now() - new Date(event.starts_at).getTime()) / DAY_MS) + 1 : null;
+  const subtitle = [
+    event?.code,
+    event?.starts_at ? `kezdés ${new Date(event.starts_at).toLocaleDateString('hu-HU')}` : null,
+    day && day > 0 ? `${day}. nap` : null,
+  ].filter(Boolean);
+
+  const shelterTotals = data.shelters.reduce(
+    (acc, s) => ({ in: acc.in + s.checked_in_count, cap: acc.cap + s.capacity_limit }),
+    { in: 0, cap: 0 },
+  );
+
+  const menuActions = [
+    ...(canEditEvent ? [{ label: 'Esemény szerkesztése', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => setEditOpen(true) }] : []),
+    ...(canEditEvent
+      ? [{ label: 'Összesítő jelentés letöltése', icon: <DownloadIcon fontSize="small" />, onClick: () => window.open(summaryReportExportUrl(eventId), '_blank', 'noopener') }]
+      : []),
+  ];
 
   return (
-    <Box>
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 2 }}>
-        <Typography variant="h4" fontWeight={700}>{event ? event.name : 'Esemény dashboard'}</Typography>
-        {event && <EventStatusBadge status={event.status} />}
-        {canEditEvent && (
-          <Tooltip title="Esemény szerkesztése">
-            <IconButton size="small" onClick={() => setEditOpen(true)}><EditIcon fontSize="small" /></IconButton>
-          </Tooltip>
-        )}
-      </Stack>
-
-      <GettingStartedCard
-        eventId={eventId}
-        sheltersAssigned={data.shelters.length > 0}
-        hasRegistrations={data.registered_count > 0}
-      />
-
-      <Paper variant="outlined" sx={{ p: 1.5, mb: 3 }}>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
-          {canEditEvent && (
-            <Button
-              size="small"
-              variant="text"
-              color="inherit"
-              startIcon={<DownloadIcon />}
-              component="a"
-              href={summaryReportExportUrl(eventId!)}
-              target="_blank"
-              rel="noopener"
-            >
-              Összesítő jelentés
-            </Button>
-          )}
-          <Button variant="outlined" size="small" startIcon={<AddIcon />} onClick={() => navigate(`/esemenyek/${eventId}/uj-regisztracio`)}>
-            Új regisztráció
-          </Button>
-          <Button variant="contained" size="small" startIcon={<QrCodeScannerIcon />} onClick={() => navigate(`/esemenyek/${eventId}/erkeztetes`)}>
-            QR érkeztetés
-          </Button>
-        </Stack>
-      </Paper>
-
-      {event && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-            <LinkIcon fontSize="small" color="secondary" />
-            <Typography variant="subtitle2" fontWeight={700}>Lakossági önkiszolgáló előregisztrációs link</Typography>
+    <Box sx={{ color: INK }}>
+      {/* Fejléc */}
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2.5, mb: 3 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Stack direction="row" alignItems="baseline" spacing={1.5} flexWrap="wrap" useFlexGap>
+            <Typography component="h1" sx={{ fontSize: { xs: '1.7rem', sm: '2rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+              {event ? event.name : <Skeleton width={320} />}
+            </Typography>
+            {event && <EventStatusBadge status={event.status} />}
           </Stack>
-          <TextField
-            value={selfRegisterUrl}
-            size="small"
-            fullWidth
-            InputProps={{
-              readOnly: true,
-              endAdornment: (
-                <InputAdornment position="end">
-                  <Tooltip title="Másolás">
-                    <IconButton onClick={handleCopyLink} edge="end"><ContentCopyIcon fontSize="small" /></IconButton>
-                  </Tooltip>
-                </InputAdornment>
-              ),
-            }}
-          />
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-            Ossza meg ezt a linket a lakossággal (pl. közérdekű közlemény, önkormányzati honlap), hogy még a
-            kitelepítés helyszíni megkezdése előtt regisztrálhassanak és QR-kódot kapjanak.
-          </Typography>
-        </Paper>
-      )}
+          {subtitle.length > 0 && <Typography sx={{ mt: 0.75, fontSize: '0.95rem', color: MUTED }}>{subtitle.join(' · ')}</Typography>}
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          {canOperate && (
+            <>
+              <Button variant="outlined" startIcon={<AddIcon />} onClick={go('uj-regisztracio')} sx={{ height: 48, borderRadius: '8px', borderColor: LINE, color: INK }}>
+                Új regisztráció
+              </Button>
+              <Button variant="contained" disableElevation startIcon={<QrCodeScannerIcon />} onClick={go('erkeztetes')} sx={{ height: 48, borderRadius: '8px' }}>
+                QR érkeztetés
+              </Button>
+            </>
+          )}
+          {menuActions.length > 0 && <RecordCardMenu label="További műveletek" actions={menuActions} />}
+        </Stack>
+      </Box>
 
-      <Stack direction="row" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
-        <KpiCard
-          label="Regisztráltak"
-          value={data.registered_count}
-          icon={<PeopleAltIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/szemelyek`)}
+      <GettingStartedCard eventId={eventId} sheltersAssigned={data.shelters.length > 0} hasRegistrations={data.registered_count > 0} />
+
+      {/* Fő számok */}
+      <Box sx={{ mb: 3 }}>
+        <FigureGrid
+          items={[
+            { label: 'Regisztrált', value: numberFormat.format(data.registered_count), unit: 'fő', icon: <PeopleAltOutlinedIcon />, onClick: go('szemelyek') },
+            { label: 'Család', value: numberFormat.format(data.families_count), icon: <GroupsOutlinedIcon />, onClick: go('csaladok') },
+            { label: 'Befogadóhelyre érkezett', value: numberFormat.format(data.arrived_count), unit: 'fő', icon: <HomeOutlinedIcon />, onClick: go('szemelyek?status=arrived_shelter') },
+            {
+              label: 'Központi szállítást igényel',
+              value: numberFormat.format(data.central_transport_required_count),
+              unit: 'fő',
+              icon: <DirectionsBusOutlinedIcon />,
+              onClick: go('szemelyek?central_transport_required=1'),
+            },
+            {
+              label: 'Elszállásolást igényel',
+              value: numberFormat.format(data.central_accommodation_required_count),
+              unit: 'fő',
+              icon: <HotelOutlinedIcon />,
+              onClick: go('szemelyek?central_accommodation_required=1'),
+            },
+            {
+              label: 'Hiányzó',
+              value: numberFormat.format(data.status_breakdown.missing ?? 0),
+              unit: 'fő',
+              icon: <PersonSearchOutlinedIcon />,
+              onClick: go('szemelyek?status=missing'),
+              color: (data.status_breakdown.missing ?? 0) > 0 ? '#a3172b' : undefined,
+            },
+          ]}
         />
-        <KpiCard
-          label="Családok"
-          value={data.families_count}
-          icon={<GroupsIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/csaladok`)}
-        />
-        <KpiCard
-          label="Érkezettek"
-          value={data.arrived_count}
-          icon={<HomeIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?status=arrived_shelter`)}
-        />
-        <KpiCard
-          label="Központi szállítást igényel"
-          value={data.central_transport_required_count}
-          icon={<DirectionsBusIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?central_transport_required=1`)}
-        />
-        <KpiCard
-          label="Elszállásolást igényel"
-          value={data.central_accommodation_required_count}
-          icon={<HotelIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?central_accommodation_required=1`)}
-        />
-        <KpiCard
-          label="Hiányzók"
-          value={data.status_breakdown.missing ?? 0}
-          icon={<WarningAmberIcon fontSize="small" />}
-          onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?status=missing`)}
-        />
-      </Stack>
+      </Box>
+
+      {/* Befogadóhelyi kapacitások */}
+      <Panel
+        title="Befogadóhelyi kapacitások"
+        help={
+          <HelpTip text="A kockázati szint egy számított pontszám: a telítettség 70%, az egyedi igényű személyek aránya 20%, a még szállításra váró (nem érkeztetett) regisztráltak aránya 10% súllyal számít bele. 51 pont alatt alacsony, 51–70 közepes, 71–90 magas, 91 felett kritikus." />
+        }
+        hint={
+          data.shelters.length > 0
+            ? `Összesen ${numberFormat.format(shelterTotals.in)} / ${numberFormat.format(shelterTotals.cap)} fő. Koppintson egy befogadóhelyre az ott tartózkodók listájáért.`
+            : undefined
+        }
+        flush
+      >
+        {data.shelters.length === 0 ? (
+          <Typography sx={{ px: 3, pb: 3, color: FAINT }}>Még nincs befogadóhely rendelve az eseményhez.</Typography>
+        ) : (
+          <Box role="table" aria-label="Befogadóhelyi kapacitások">
+            <Box
+              role="row"
+              sx={{
+                display: { xs: 'none', sm: 'grid' },
+                gridTemplateColumns: 'minmax(0, 1fr) 130px 90px 110px 100px',
+                columnGap: 2,
+                px: 3,
+                py: 1,
+                borderTop: `1px solid ${DIVIDER}`,
+                fontSize: '0.8rem',
+                color: FAINT,
+                '& > *:not(:first-of-type)': { textAlign: 'right' },
+              }}
+            >
+              <span role="columnheader">Befogadóhely</span>
+              <span role="columnheader">Bent / kapacitás</span>
+              <span role="columnheader">Szabad</span>
+              <span role="columnheader">Telítettség</span>
+              <span role="columnheader">Kockázat</span>
+            </Box>
+            {[...data.shelters]
+              .sort((a, b) => b.utilization - a.utilization)
+              .map((s) => {
+                const pct = Math.round(s.utilization * 100);
+                const free = Math.max(0, s.capacity_limit - s.checked_in_count);
+                return (
+                  <ButtonBase
+                    key={s.shelter_id}
+                    role="row"
+                    onClick={go(`szemelyek?shelter_id=${s.shelter_id}`)}
+                    sx={{
+                      display: 'grid',
+                      width: '100%',
+                      textAlign: 'left',
+                      gridTemplateColumns: { xs: 'minmax(0, 1fr) auto', sm: 'minmax(0, 1fr) 130px 90px 110px 100px' },
+                      columnGap: 2,
+                      rowGap: 0.25,
+                      alignItems: 'center',
+                      minHeight: 60,
+                      px: 3,
+                      py: 1.25,
+                      borderTop: `1px solid ${DIVIDER}`,
+                      fontVariantNumeric: 'tabular-nums',
+                      '&:hover': { bgcolor: '#faf8f7' },
+                      '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                      '& > *:not(:first-of-type)': { textAlign: { sm: 'right' } },
+                    }}
+                  >
+                    <Typography role="cell" sx={{ fontWeight: 650, fontSize: '0.98rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {s.shelter_name}
+                    </Typography>
+                    <Typography role="cell" sx={{ fontSize: '0.95rem', display: { xs: 'none', sm: 'block' } }}>
+                      <b>{numberFormat.format(s.checked_in_count)}</b> <Box component="span" sx={{ color: MUTED }}>/ {numberFormat.format(s.capacity_limit)}</Box>
+                    </Typography>
+                    <Typography role="cell" sx={{ fontSize: '0.95rem', color: free === 0 ? '#a3172b' : INK, fontWeight: free === 0 ? 700 : 400, display: { xs: 'none', sm: 'block' } }}>
+                      {free === 0 ? 'nincs' : numberFormat.format(free)}
+                    </Typography>
+                    <Typography role="cell" sx={{ fontSize: '1.05rem', fontWeight: 700, color: riskTextColor[s.risk_level] }}>
+                      {pct}%
+                      <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' }, fontSize: '0.85rem', fontWeight: 400, color: MUTED }}>
+                        {' '}
+                        · {s.checked_in_count}/{s.capacity_limit}
+                      </Box>
+                    </Typography>
+                    <Box role="cell" sx={{ display: { xs: 'none', sm: 'block' } }}>
+                      <RiskBadge level={s.risk_level} />
+                    </Box>
+                  </ButtonBase>
+                );
+              })}
+          </Box>
+        )}
+      </Panel>
 
       <DashboardCharts data={data} eventId={eventId} />
 
-      <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
-        <Stack direction="row" alignItems="center" spacing={0} sx={{ mb: 0.5 }}>
-          <Typography variant="h6" fontWeight={700}>Befogadóhelyi kapacitások</Typography>
-          <HelpTip text="A kockázati szint egy számított pontszám: a telítettség 70%, az egyedi igényű személyek aránya 20%, a még szállításra váró (nem érkeztetett) regisztráltak aránya 10% súllyal számít bele. 51 pont alatt alacsony, 51–70 közepes, 71–90 magas, 91 felett kritikus." />
-        </Stack>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Kattintson egy befogadóhelyre az ott tartózkodók listázásához.</Typography>
-        <Stack spacing={1.25}>
-          {data.shelters.map((s) => {
-            const pct = Math.round(s.utilization * 100);
-            return (
-              <Box
-                key={s.shelter_id}
-                onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${s.shelter_id}`)}
-                sx={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: 2,
-                  p: 1.5,
-                  borderRadius: 1.5,
-                  border: '1px solid',
-                  borderColor: 'divider',
-                  borderLeft: '4px solid',
-                  borderLeftColor: riskBarColor[s.risk_level],
-                  cursor: 'pointer',
-                  transition: 'background-color 0.1s ease',
-                  '&:hover': { bgcolor: 'action.hover' },
-                }}
-              >
-                <HomeWorkIcon fontSize="small" sx={{ color: 'text.secondary', flexShrink: 0 }} />
-                <Box sx={{ minWidth: 170, flexShrink: 0 }}>
-                  <Typography variant="body2" fontWeight={700} noWrap>{s.shelter_name}</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {s.checked_in_count} / {s.capacity_limit} fő
-                  </Typography>
-                </Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={Math.min(pct, 100)}
-                  sx={{
-                    flex: 1,
-                    minWidth: 100,
-                    height: 8,
-                    borderRadius: 4,
-                    bgcolor: 'action.hover',
-                    '& .MuiLinearProgress-bar': { borderRadius: 4, bgcolor: riskBarColor[s.risk_level] },
-                  }}
-                />
-                <Typography variant="body2" fontWeight={700} sx={{ width: 44, textAlign: 'right', flexShrink: 0 }}>
-                  {pct}%
-                </Typography>
-                <Box sx={{ flexShrink: 0 }}>
-                  <RiskBadge level={s.risk_level} />
-                </Box>
-              </Box>
-            );
-          })}
-        </Stack>
-      </Paper>
-
+      {/* Napi készletigény */}
       {stockForecast && (
-        <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
-          <Typography variant="h6" fontWeight={700} sx={{ mb: 0.5 }}>Napi készletigény-előrejelzés</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            A jelenleg befogadóhelyen tartózkodók száma és egyedi igényei alapján becsült napi szükséglet.
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Kattintson egy mutatóra vagy táblázatsorra az érintettek listázásához.
-          </Typography>
-          <Stack direction="row" flexWrap="wrap" gap={2} sx={{ mb: 2 }}>
-            <KpiCard
-              label="Étkezési adag / nap"
-              value={stockForecast.totals.meal_portions_per_day}
-              icon={<PeopleAltIcon fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?status=arrived_shelter`)}
+        <Panel
+          title="Napi készletigény"
+          hint="A befogadóhelyeken tartózkodók száma és egyedi igényei alapján becsült napi szükséglet. A kiemelt számokra koppintva az érintettek listája nyílik meg."
+        >
+          <Box sx={{ mb: 2.5 }}>
+            <FigureGrid
+              min={150}
+              items={[
+                { label: 'Étkezési adag / nap', value: numberFormat.format(stockForecast.totals.meal_portions_per_day), icon: <RestaurantOutlinedIcon />, onClick: go('szemelyek?status=arrived_shelter') },
+                { label: 'Ebből speciális diéta', value: numberFormat.format(stockForecast.totals.special_diet_portions_per_day), icon: <NoMealsOutlinedIcon />, onClick: go('szemelyek?special_need_category=diet') },
+                { label: 'Takaró', value: numberFormat.format(stockForecast.totals.blankets_needed), unit: 'db', icon: <BedOutlinedIcon />, onClick: go('szemelyek?status=arrived_shelter') },
+                { label: 'Matrac', value: numberFormat.format(stockForecast.totals.mattresses_needed), unit: 'db', icon: <BedOutlinedIcon />, onClick: go('szemelyek?status=arrived_shelter') },
+                { label: 'Gyógyszerre szoruló', value: numberFormat.format(stockForecast.totals.medicine_needed_count), unit: 'fő', icon: <MedicationOutlinedIcon />, onClick: go('szemelyek?special_need_category=medical') },
+              ]}
             />
-            <KpiCard
-              label="Ebből speciális diéta"
-              value={stockForecast.totals.special_diet_portions_per_day}
-              icon={<PeopleAltIcon fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?special_need_category=diet`)}
-            />
-            <KpiCard
-              label="Takaró"
-              value={stockForecast.totals.blankets_needed}
-              icon={<HotelIcon fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?status=arrived_shelter`)}
-            />
-            <KpiCard
-              label="Matrac"
-              value={stockForecast.totals.mattresses_needed}
-              icon={<HotelIcon fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?status=arrived_shelter`)}
-            />
-            <KpiCard
-              label="Gyógyszerre szoruló"
-              value={stockForecast.totals.medicine_needed_count}
-              icon={<WarningAmberIcon fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?special_need_category=medical`)}
-            />
-          </Stack>
-          <TableContainer>
-            <Table size="small">
+          </Box>
+          <TableContainer sx={{ border: `1px solid ${LINE}`, borderRadius: '12px' }}>
+            <Table sx={{ '& td, & th': { fontVariantNumeric: 'tabular-nums' }, '& tbody tr:last-of-type td': { borderBottom: 0 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Befogadóhely</TableCell>
-                  <TableCell>Létszám</TableCell>
-                  <TableCell>Étkezési adag/nap</TableCell>
-                  <TableCell>Speciális diéta/nap</TableCell>
-                  <TableCell>Takaró</TableCell>
-                  <TableCell>Matrac</TableCell>
-                  <TableCell>Gyógyszerre szoruló</TableCell>
+                  <TableCell align="right">Létszám</TableCell>
+                  <TableCell align="right">Étkezés / nap</TableCell>
+                  <TableCell align="right">Diéta / nap</TableCell>
+                  <TableCell align="right">Takaró</TableCell>
+                  <TableCell align="right">Matrac</TableCell>
+                  <TableCell align="right">Gyógyszer</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -367,57 +380,79 @@ export function EventDashboardPage() {
                   <TableRow
                     key={row.shelter_id}
                     hover
-                    sx={{ cursor: 'pointer' }}
-                    onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${row.shelter_id}`)}
+                    sx={{ cursor: 'pointer', height: 56 }}
+                    onClick={go(`szemelyek?shelter_id=${row.shelter_id}`)}
                   >
-                    <TableCell>{row.shelter_name}</TableCell>
-                    <TableCell>{row.checked_in_count}</TableCell>
-                    <TableCell>{row.meal_portions_per_day}</TableCell>
-                    <TableCell
-                      sx={row.special_diet_portions_per_day > 0 ? { textDecoration: 'underline', textDecorationStyle: 'dotted' } : undefined}
-                      onClick={(e) => {
-                        if (row.special_diet_portions_per_day === 0) return;
-                        e.stopPropagation();
-                        navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${row.shelter_id}&special_need_category=diet`);
-                      }}
-                    >
-                      {row.special_diet_portions_per_day}
+                    <TableCell sx={{ fontWeight: 600 }}>{row.shelter_name}</TableCell>
+                    <TableCell align="right">{row.checked_in_count}</TableCell>
+                    <TableCell align="right">{row.meal_portions_per_day}</TableCell>
+                    <TableCell align="right">
+                      <NumberLink
+                        value={row.special_diet_portions_per_day}
+                        onClick={go(`szemelyek?shelter_id=${row.shelter_id}&special_need_category=diet`)}
+                      />
                     </TableCell>
-                    <TableCell>{row.blankets_needed}</TableCell>
-                    <TableCell>{row.mattresses_needed}</TableCell>
-                    <TableCell
-                      sx={row.medicine_needed_count > 0 ? { textDecoration: 'underline', textDecorationStyle: 'dotted' } : undefined}
-                      onClick={(e) => {
-                        if (row.medicine_needed_count === 0) return;
-                        e.stopPropagation();
-                        navigate(`/esemenyek/${eventId}/szemelyek?shelter_id=${row.shelter_id}&special_need_category=medical`);
-                      }}
-                    >
-                      {row.medicine_needed_count}
+                    <TableCell align="right">{row.blankets_needed}</TableCell>
+                    <TableCell align="right">{row.mattresses_needed}</TableCell>
+                    <TableCell align="right">
+                      <NumberLink
+                        value={row.medicine_needed_count}
+                        onClick={go(`szemelyek?shelter_id=${row.shelter_id}&special_need_category=medical`)}
+                      />
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </TableContainer>
-        </Paper>
+        </Panel>
       )}
 
-      <Paper variant="outlined" sx={{ p: 3 }}>
-        <Typography variant="h6" fontWeight={700} sx={{ mb: 2 }}>Speciális igények kategóriánként</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Kattintson egy kategóriára az érintettek listázásához.</Typography>
-        <Stack direction="row" flexWrap="wrap" gap={2}>
-          {Object.entries(data.special_needs_by_category).map(([category, count]) => (
-            <KpiCard
-              key={category}
-              label={specialNeedCategoryLabels[category as SpecialNeedCategory] ?? category}
-              value={count}
-              icon={<SpecialNeedIcon category={category as SpecialNeedCategory} fontSize="small" />}
-              onClick={() => navigate(`/esemenyek/${eventId}/szemelyek?special_need_category=${category}`)}
+      {/* Speciális igények */}
+      <Panel title="Speciális igények" hint="Koppintson egy kategóriára az érintettek listájáért.">
+        <FigureGrid
+          min={170}
+          items={Object.entries(data.special_needs_by_category).map(([category, count]) => ({
+            label: specialNeedCategoryLabels[category as SpecialNeedCategory] ?? category,
+            value: numberFormat.format(count),
+            unit: 'fő',
+            icon: <SpecialNeedIcon category={category as SpecialNeedCategory} fontSize="small" />,
+            onClick: go(`szemelyek?special_need_category=${category}`),
+          }))}
+        />
+      </Panel>
+
+      {/* Önkiszolgáló link */}
+      {event && (
+        <Panel
+          title="Lakossági előregisztrációs link"
+          hint="Ossza meg a lakossággal (pl. közlemény, önkormányzati honlap), hogy a helyszíni kitelepítés előtt regisztrálhassanak és QR-kódot kapjanak."
+        >
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+            <TextField
+              value={selfRegisterUrl}
+              fullWidth
+              sx={{ '& .MuiOutlinedInput-root': { height: 48, bgcolor: '#faf8f7', borderRadius: '8px' } }}
+              slotProps={{
+                input: {
+                  readOnly: true,
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton onClick={handleCopyLink} edge="end" aria-label="Link másolása">
+                        <ContentCopyIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+                htmlInput: { 'aria-label': 'Előregisztrációs link' },
+              }}
             />
-          ))}
-        </Stack>
-      </Paper>
+            <Button variant="outlined" onClick={handleCopyLink} startIcon={<ContentCopyIcon />} sx={{ height: 48, flexShrink: 0, borderRadius: '8px', borderColor: LINE, color: INK }}>
+              Link másolása
+            </Button>
+          </Stack>
+        </Panel>
+      )}
 
       {editOpen && event && (
         <EditEventDialog
@@ -433,11 +468,58 @@ export function EventDashboardPage() {
   );
 }
 
+const eventStatusOptions: { key: EvacuationEvent['status']; label: string; hint: string }[] = [
+  { key: 'draft', label: 'Tervezet', hint: 'Előkészítés, még nem lehet regisztrálni' },
+  { key: 'active', label: 'Aktív', hint: 'Folyik a kitelepítés' },
+  { key: 'paused', label: 'Szüneteltetve', hint: 'Átmenetileg leállítva' },
+  { key: 'closed', label: 'Lezárva', hint: 'Befejeződött, csak olvasható' },
+];
+
+function StatusChoice({ value, onChange }: { value: EvacuationEvent['status']; onChange: (v: EvacuationEvent['status']) => void }): ReactNode {
+  return (
+    <Box role="radiogroup" aria-label="Állapot" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.25 }}>
+      {eventStatusOptions.map((o) => {
+        const selected = value === o.key;
+        return (
+          <ButtonBase
+            key={o.key}
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(o.key)}
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 0.5,
+              minHeight: 72,
+              px: 1.75,
+              py: 1.5,
+              textAlign: 'left',
+              borderRadius: '10px',
+              border: '1.5px solid',
+              borderColor: selected ? INK : LINE,
+              '&:hover': { borderColor: selected ? INK : '#b9b0af' },
+              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+            }}
+          >
+            <Typography component="span" sx={{ fontSize: '0.95rem', fontWeight: selected ? 700 : 600 }}>
+              {o.label}
+            </Typography>
+            <Typography component="span" sx={{ fontSize: '0.8rem', color: MUTED, lineHeight: 1.35 }}>
+              {o.hint}
+            </Typography>
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+}
+
 function EditEventDialog({ event, onClose, onSaved }: { event: EvacuationEvent; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(event.name);
   const [status, setStatus] = useState<EvacuationEvent['status']>(event.status);
   const [shelterRows, setShelterRows] = useState(
-    (event.shelters ?? []).map((s) => ({ shelter_id: s.shelter_id, name: s.shelter_name, capacity_limit: s.capacity_limit }))
+    (event.shelters ?? []).map((s) => ({ shelter_id: s.shelter_id, name: s.shelter_name, capacity_limit: s.capacity_limit })),
   );
   const [allShelters, setAllShelters] = useState<Shelter[]>([]);
   const [newShelterId, setNewShelterId] = useState('');
@@ -451,9 +533,7 @@ function EditEventDialog({ event, onClose, onSaved }: { event: EvacuationEvent; 
   function handleSelectNewShelter(shelterId: string) {
     setNewShelterId(shelterId);
     const shelter = allShelters.find((s) => s.id === shelterId);
-    if (shelter) {
-      setNewCapacity(shelter.capacity_total);
-    }
+    if (shelter) setNewCapacity(shelter.capacity_total);
   }
 
   function addShelterRow() {
@@ -498,56 +578,62 @@ function EditEventDialog({ event, onClose, onSaved }: { event: EvacuationEvent; 
   const availableShelters = allShelters.filter((s) => !shelterRows.some((r) => r.shelter_id === s.id));
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <Box component="form" onSubmit={handleSubmit}>
-        <DialogTitle>Esemény szerkesztése</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Esemény neve" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
-            <TextField select label="Státusz" required fullWidth value={status} onChange={(e) => setStatus(e.target.value as EvacuationEvent['status'])}>
-              <MenuItem value="draft">Tervezet</MenuItem>
-              <MenuItem value="active">Aktív</MenuItem>
-              <MenuItem value="paused">Szüneteltetve</MenuItem>
-              <MenuItem value="closed">Lezárva</MenuItem>
-            </TextField>
+    <FormDialog title="Esemény szerkesztése" subtitle={event.code} onClose={onClose} onSubmit={handleSubmit} submitLabel="Változások mentése" isSubmitting={isSubmitting}>
+      <FormSection title="Alapadatok">
+        <TextField label="Esemény neve" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
+      </FormSection>
 
-            <Typography variant="subtitle2" fontWeight={700}>Befogadóhelyek és kapacitás</Typography>
-            <Stack spacing={1}>
-              {shelterRows.map((row) => (
-                <Stack key={row.shelter_id} direction="row" spacing={1} alignItems="center">
-                  <Typography variant="body2" sx={{ flex: 1 }}>{row.name}</Typography>
-                  <TextField
-                    type="number"
-                    size="small"
-                    value={row.capacity_limit}
-                    onChange={(e) => updateCapacity(row.shelter_id, Number(e.target.value))}
-                    sx={{ width: 100 }}
-                  />
-                  <IconButton size="small" color="error" onClick={() => removeShelterRow(row.shelter_id)}>
-                    <DeleteIcon fontSize="small" />
-                  </IconButton>
-                </Stack>
-              ))}
-            </Stack>
+      <FormSection title="Állapot">
+        <StatusChoice value={status} onChange={setStatus} />
+      </FormSection>
 
-            <Stack direction="row" spacing={1} alignItems="center">
-              <TextField select label="Új befogadóhely" size="small" fullWidth value={newShelterId} onChange={(e) => handleSelectNewShelter(e.target.value)}>
-                {availableShelters.map((s) => (
-                  <MenuItem key={s.id} value={s.id}>{s.name} (kapacitás: {s.capacity_total})</MenuItem>
-                ))}
-              </TextField>
-              <TextField type="number" size="small" label="Kapacitás" value={newCapacity} onChange={(e) => setNewCapacity(Number(e.target.value))} sx={{ width: 120 }} />
-              <IconButton onClick={addShelterRow} color="primary"><AddIcon /></IconButton>
+      <FormSection title="Befogadóhelyek és kapacitás" hint="Az itt megadott kapacitás csak erre az eseményre érvényes.">
+        <Stack spacing={1}>
+          {shelterRows.length === 0 && <Typography sx={{ fontSize: '0.9rem', color: FAINT }}>Még nincs hozzárendelt befogadóhely.</Typography>}
+          {shelterRows.map((row) => (
+            <Stack
+              key={row.shelter_id}
+              direction="row"
+              spacing={1.5}
+              alignItems="center"
+              sx={{ px: 1.5, py: 1, border: `1px solid ${LINE}`, borderRadius: '10px' }}
+            >
+              <Typography sx={{ flex: 1, fontWeight: 600, minWidth: 0 }}>{row.name}</Typography>
+              <TextField
+                type="number"
+                size="small"
+                value={row.capacity_limit}
+                onChange={(e) => updateCapacity(row.shelter_id, Number(e.target.value))}
+                sx={{ width: 120 }}
+                slotProps={{ input: { endAdornment: <InputAdornment position="end">fő</InputAdornment> }, htmlInput: { 'aria-label': `${row.name} kapacitása` } }}
+              />
+              <IconButton aria-label={`${row.name} eltávolítása`} onClick={() => removeShelterRow(row.shelter_id)} sx={{ color: MUTED }}>
+                <DeleteOutlineIcon />
+              </IconButton>
             </Stack>
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={onClose} color="inherit">Mégse</Button>
-          <Button type="submit" variant="contained" disabled={isSubmitting}>
-            {isSubmitting ? 'Mentés…' : 'Mentés'}
+          ))}
+        </Stack>
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 140px auto' }, gap: 1.5, mt: 2, alignItems: 'center' }}>
+          <TextField select label="Befogadóhely hozzáadása" fullWidth value={newShelterId} onChange={(e) => handleSelectNewShelter(e.target.value)}>
+            {availableShelters.map((s) => (
+              <MenuItem key={s.id} value={s.id} sx={{ minHeight: 44 }}>
+                {s.name} (kapacitás: {s.capacity_total})
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            type="number"
+            label="Kapacitás"
+            value={newCapacity}
+            onChange={(e) => setNewCapacity(Number(e.target.value))}
+            slotProps={{ input: { endAdornment: <InputAdornment position="end">fő</InputAdornment> } }}
+          />
+          <Button onClick={addShelterRow} disabled={!newShelterId} startIcon={<AddIcon />} variant="outlined" sx={{ height: 56, borderRadius: '8px' }}>
+            Hozzáadás
           </Button>
-        </DialogActions>
-      </Box>
-    </Dialog>
+        </Box>
+      </FormSection>
+    </FormDialog>
   );
 }
