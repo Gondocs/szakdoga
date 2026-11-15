@@ -31,6 +31,37 @@
   }
 }
 
+/* Fülváltáskor a tartalom elemei rövid, egymás utáni késleltetéssel úsznak
+   be; a késleltetés 8 elem után nem nő tovább, hogy hosszú listánál se
+   kelljen várni. */
+@keyframes stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stagger-in > * {
+  animation: stagger-in 0.3s cubic-bezier(0.2, 0, 0, 1) both;
+}
+.stagger-in > :nth-child(2) { animation-delay: 35ms; }
+.stagger-in > :nth-child(3) { animation-delay: 70ms; }
+.stagger-in > :nth-child(4) { animation-delay: 105ms; }
+.stagger-in > :nth-child(5) { animation-delay: 140ms; }
+.stagger-in > :nth-child(6) { animation-delay: 175ms; }
+.stagger-in > :nth-child(7) { animation-delay: 210ms; }
+.stagger-in > :nth-child(n + 8) { animation-delay: 245ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stagger-in > * {
+    animation: none;
+  }
+}
+
 @media print {
   body * {
     visibility: hidden;

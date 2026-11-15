@@ -57,8 +57,10 @@ export const muiTheme = responsiveFontSizes(
             minHeight: 44,
             borderRadius: 8,
           },
+          // Lapos, árnyék nélküli elsődleges gomb (a korábbi vörös "glow" helyett).
           containedPrimary: {
-            boxShadow: '0 2px 8px rgba(163, 23, 43, 0.25)',
+            boxShadow: 'none',
+            '&:hover': { boxShadow: 'none' },
           },
         },
       },
@@ -68,6 +70,14 @@ export const muiTheme = responsiveFontSizes(
             backgroundImage: 'none',
           },
         },
+        // A keretes dobozok (pl. grafikonok, szakaszok) egységesen a
+        // törzsadat-oldalak kártyáinak lekerekítését és keretszínét kapják.
+        variants: [
+          {
+            props: { variant: 'outlined' },
+            style: { borderRadius: 14, borderColor: '#e3dddc' },
+          },
+        ],
       },
       MuiCard: {
         styleOverrides: {
@@ -83,19 +93,32 @@ export const muiTheme = responsiveFontSizes(
           },
         },
       },
+      // A még megmaradt címkék (pl. szűrőkben) kevésbé "pirula" alakúak:
+      // kis lekerekítés, visszafogott keret.
       MuiChip: {
         styleOverrides: {
           root: {
             fontWeight: 600,
+            borderRadius: 6,
+          },
+          outlined: {
+            borderColor: '#d9d2d1',
           },
         },
       },
       MuiTableCell: {
         styleOverrides: {
+          // Fejléc háttér nélkül: szürke, félkövér felirat és egy erősebb
+          // alsó vonal választja el a sorokat (a korábbi rózsaszín sáv helyett).
           head: {
-            fontWeight: 700,
-            color: 'rgba(0,0,0,0.6)',
-            backgroundColor: '#faf5f5',
+            fontWeight: 600,
+            fontSize: '0.85rem',
+            color: '#6b5e5f',
+            backgroundColor: 'transparent',
+            borderBottom: '1px solid #d9d2d1',
+          },
+          body: {
+            borderBottom: '1px solid #ece7e6',
           },
         },
       },
