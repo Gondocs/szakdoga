@@ -20,12 +20,12 @@ describe('EventStatusBadge', () => {
   it('az "active" státuszt sikerjelző (zöld) színnel emeli ki', () => {
     render(<EventStatusBadge status="active" />);
 
-    expect(screen.getByText('Aktív').closest('.MuiChip-root')).toHaveClass('MuiChip-colorSuccess');
+    expect(screen.getByText('Aktív')).toHaveStyle({ color: '#1d6b3a' });
   });
 
-  it('a "paused" státuszt figyelmeztető (sárga) színnel emeli ki', () => {
+  it('a "paused" státuszt figyelmeztető (borostyán) színnel emeli ki', () => {
     render(<EventStatusBadge status="paused" />);
 
-    expect(screen.getByText('Szüneteltetve').closest('.MuiChip-root')).toHaveClass('MuiChip-colorWarning');
+    expect(screen.getByText('Szüneteltetve')).toHaveStyle({ color: '#8a4b08' });
   });
 });
