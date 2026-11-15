@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip as LeafletTooltip, useMapEvents } from 'react-leaflet';
-import {
-  Box,
-  Typography,
-  Stack,
-  Paper,
-  Button,
-  CircularProgress,
-  Alert,
-  Chip,
-} from '@mui/material';
-import RefreshIcon from '@mui/icons-material/Refresh';
+import { Box, Typography, Stack, Button, ButtonBase, Skeleton } from '@mui/material';
+import MyLocationIcon from '@mui/icons-material/MyLocation';
+import CheckBoxIcon from '@mui/icons-material/CheckBox';
+import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
+import { formatDistanceToNow } from 'date-fns';
+import { hu } from 'date-fns/locale';
 import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import HomeWorkIcon from '@mui/icons-material/HomeWork';
@@ -180,85 +175,96 @@ export function EventMapPage() {
       .filter((r): r is { transport: Transport; from: [number, number]; to: [number, number] } => r !== null);
   }, [transports, municipalities]);
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
+  if (isLoading) {
+    return (
+      <Box aria-hidden="true">
+        <Skeleton width={220} height={48} />
+        <Skeleton width="50%" height={24} sx={{ mb: 2 }} />
+        <Skeleton variant="rounded" height={520} sx={{ borderRadius: '14px' }} />
+      </Box>
+    );
+  }
 
   return (
-    <Box>
-      <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>Térképes áttekintés</Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>
-        A befogadóhelyek a település valós koordinátái alapján jelennek meg. Mivel a járművekhez nincs
-        valós GPS-integráció bekötve, a szállítóeszközök pozíciója szimulált (a "Pozíció szimulálása"
-        gombbal frissíthető) — ez demonstrálja a tanulmányban leírt geografikus nyomon követési koncepciót.
-        A regisztrált személyek adatvédelmi okból nem egyedi címükön, hanem lakóhelyük (település)
-        szerint, összesítve jelennek meg a térképen.
-      </Alert>
-
-      {transports.length > 0 && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-          <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>Szállítóeszközök pozíciójának frissítése</Typography>
+    <Box sx={{ color: '#1d1718' }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 2.5, mb: 3 }}>
+        <Box sx={{ maxWidth: 760 }}>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Térkép
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: '#6b5e5f' }}>
+            A regisztráltak adatvédelmi okból lakóhelyük (település) szerint összesítve jelennek meg. A járművek pozíciója valós GPS hiányában szimulált.
+          </Typography>
+        </Box>
+        {canManageAssemblyPoints && (
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            {transports.map((t) => (
-              <Button
-                key={t.id}
-                size="small"
-                variant="outlined"
-                startIcon={<RefreshIcon fontSize="small" />}
-                disabled={simulatingId === t.id}
-                onClick={() => handleSimulate(t.id)}
-              >
-                {t.code}
-              </Button>
-            ))}
+            <Button component={RouterLink} to={`/esemenyek/${eventId}/gyulekezopontok`} startIcon={<ListAltIcon />} sx={{ height: 48, borderRadius: '8px', color: '#1d1718' }}>
+              Gyülekezőpontok
+            </Button>
+            <Button
+              variant={isPlacingPoint ? 'outlined' : 'contained'}
+              disableElevation
+              startIcon={<AddLocationAltIcon />}
+              onClick={() => setIsPlacingPoint((prev) => !prev)}
+              sx={{ height: 48, borderRadius: '8px' }}
+            >
+              {isPlacingPoint ? 'Elhelyezés megszakítása' : 'Új gyülekezőpont'}
+            </Button>
           </Stack>
-        </Paper>
-      )}
+        )}
+      </Box>
 
-      {canManageAssemblyPoints && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-            <Typography variant="subtitle2" fontWeight={700}>Gyülekezési pontok</Typography>
-            <Stack direction="row" spacing={1}>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<ListAltIcon fontSize="small" />}
-                component={RouterLink}
-                to={`/esemenyek/${eventId}/gyulekezopontok`}
-              >
-                Teljes lista
-              </Button>
-              <Button
-                size="small"
-                variant={isPlacingPoint ? 'contained' : 'outlined'}
-                color={isPlacingPoint ? 'secondary' : 'primary'}
-                startIcon={<AddLocationAltIcon fontSize="small" />}
-                onClick={() => setIsPlacingPoint((prev) => !prev)}
-              >
-                {isPlacingPoint ? 'Kattintson a térképre…' : 'Új gyülekezési pont'}
-              </Button>
-            </Stack>
-          </Stack>
-        </Paper>
-      )}
-
-      <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
-        <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>Rétegek</Typography>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          {layerConfig.map((layer) => (
-            <Chip
+      {/* Rétegkapcsolók */}
+      <Box role="group" aria-label="Térképrétegek" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+        {layerConfig.map((layer) => {
+          const on = layers[layer.key];
+          return (
+            <ButtonBase
               key={layer.key}
-              icon={layer.icon as React.ReactElement}
-              label={layer.label}
-              clickable
-              color={layers[layer.key] ? 'primary' : 'default'}
-              variant={layers[layer.key] ? 'filled' : 'outlined'}
+              role="switch"
+              aria-checked={on}
               onClick={() => toggleLayer(layer.key)}
-            />
-          ))}
-        </Stack>
-      </Paper>
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 1,
+                minHeight: 44,
+                px: 1.75,
+                borderRadius: '10px',
+                border: '1.5px solid',
+                borderColor: on ? '#1d1718' : '#e3dddc',
+                bgcolor: 'background.paper',
+                fontSize: '0.9rem',
+                fontWeight: on ? 650 : 500,
+                color: on ? '#1d1718' : '#6b5e5f',
+                transition: 'border-color 0.15s, color 0.15s',
+                '& svg': { fontSize: 18 },
+                '&:hover': { borderColor: on ? '#1d1718' : '#b9b0af' },
+                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+              }}
+            >
+              {on ? <CheckBoxIcon sx={{ color: 'primary.main' }} /> : <CheckBoxOutlineBlankIcon />}
+              {layer.label}
+            </ButtonBase>
+          );
+        })}
+      </Box>
 
-      <Paper variant="outlined" sx={{ overflow: 'hidden', height: { xs: 420, sm: 560 } }}>
+      <Box sx={{ position: 'relative', height: { xs: 440, sm: 580 }, borderRadius: '14px', overflow: 'hidden', border: '1px solid #e3dddc' }}>
+        {isPlacingPoint && (
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={2}
+            sx={{ position: 'absolute', zIndex: 1000, top: 12, left: 12, right: 12, px: 2, py: 1.25, bgcolor: '#1d1718', color: '#fff', borderRadius: '10px' }}
+          >
+            <Typography sx={{ fontSize: '0.95rem', fontWeight: 600 }}>Koppintson a térképre az új gyülekezőpont helyéhez.</Typography>
+            <Button onClick={() => setIsPlacingPoint(false)} sx={{ color: '#fff', minHeight: 36 }}>
+              Mégse
+            </Button>
+          </Stack>
+        )}
         <MapContainer center={GYMS_CENTER} zoom={9} style={{ height: '100%', width: '100%' }}>
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
@@ -302,7 +308,7 @@ export function EventMapPage() {
             </Marker>
           ))}
           {layers.transports && transportMarkers.map((t) => (
-            <Marker key={t.id} position={[t.last_lat!, t.last_lng!]} icon={busIcon}>
+            <Marker key={t.id} position={[Number(t.last_lat), Number(t.last_lng)]} icon={busIcon}>
               <Popup>
                 <strong>{t.code}</strong>
                 <br />
@@ -358,12 +364,49 @@ export function EventMapPage() {
             </Polyline>
           ))}
         </MapContainer>
-      </Paper>
+      </Box>
 
       {shelterMarkers.length === 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Egyik hozzárendelt befogadóhely településéhez sincs rögzítve koordináta.
+        <Typography sx={{ mt: 1.5, fontSize: '0.9rem', color: '#8a7d7e' }}>
+          Egyik hozzárendelt befogadóhely településéhez sincs rögzítve koordináta, ezért nem látszanak a térképen.
         </Typography>
+      )}
+
+      {transports.length > 0 && (
+        <Box component="section" sx={{ mt: 3, bgcolor: 'background.paper', border: '1px solid #e3dddc', borderRadius: '14px', overflow: 'hidden' }}>
+          <Box sx={{ px: 3, pt: 2.5, pb: 1.5 }}>
+            <Typography component="h2" sx={{ fontSize: '1.15rem', fontWeight: 700 }}>Szállítóeszközök</Typography>
+            <Typography sx={{ fontSize: '0.9rem', color: '#6b5e5f', mt: 0.5 }}>A pozíció frissítése egy szimulált, új helyzetet rögzít a járműhöz.</Typography>
+          </Box>
+          {transports.map((t) => (
+            <Stack
+              key={t.id}
+              direction={{ xs: 'column', sm: 'row' }}
+              alignItems={{ sm: 'center' }}
+              spacing={{ xs: 1, sm: 2 }}
+              sx={{ px: 3, py: 1.5, minHeight: 64, borderTop: '1px solid #ece7e6' }}
+            >
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 650, fontSize: '0.98rem' }}>{t.code}</Typography>
+                <Typography sx={{ fontSize: '0.85rem', color: '#6b5e5f' }}>
+                  {t.onboard_count}
+                  {t.capacity ? ` / ${t.capacity}` : ''} fő a fedélzeten ·{' '}
+                  {t.last_position_at
+                    ? `pozíció ${formatDistanceToNow(new Date(t.last_position_at), { addSuffix: true, locale: hu })}`
+                    : 'még nincs pozíció'}
+                </Typography>
+              </Box>
+              <Button
+                startIcon={<MyLocationIcon />}
+                disabled={simulatingId === t.id}
+                onClick={() => handleSimulate(t.id)}
+                sx={{ minHeight: 44, borderRadius: '8px', alignSelf: { xs: 'flex-start', sm: 'center' } }}
+              >
+                {simulatingId === t.id ? 'Frissítés…' : 'Pozíció frissítése'}
+              </Button>
+            </Stack>
+          ))}
+        </Box>
       )}
 
       {draftCoords && eventId && (
