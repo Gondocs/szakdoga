@@ -5,7 +5,6 @@ import {
   Typography,
   Paper,
   Stack,
-  Chip,
   CircularProgress,
   Button,
   IconButton,
@@ -24,7 +23,6 @@ import {
   Divider,
 } from '@mui/material';
 import GroupsIcon from '@mui/icons-material/Groups';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import HomeWorkIcon from '@mui/icons-material/HomeWork';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -66,14 +64,14 @@ export function FamilyReunificationPage() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-        <GroupsIcon color="primary" />
-        <Typography variant="h4" fontWeight={700}>Családegyesítési munkalista</Typography>
-      </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Azok a családok, amelyek tagjai jelenleg különböző befogadóhelyeken tartózkodnak. Rögzítse itt az
-        ügyintézés lépéseit, amíg a család újra egy helyre nem kerül.
-      </Typography>
+      <Box component="header" sx={{ mb: 4, maxWidth: 820 }}>
+        <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+          Családegyesítés
+        </Typography>
+        <Typography sx={{ mt: 1, fontSize: '0.95rem', color: '#6b5e5f' }}>
+          Azok a családok, amelyek tagjai jelenleg különböző befogadóhelyeken vannak. Rögzítse itt az ügyintézés lépéseit, amíg a család újra egy helyre nem kerül.
+        </Typography>
+      </Box>
 
       {families.length === 0 ? (
         <Paper variant="outlined">
@@ -144,57 +142,73 @@ function FamilyCard({
 
   return (
     <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-      <Box sx={{ p: 2 }}>
+      <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: 2.5, pb: 2 }}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           justifyContent="space-between"
           alignItems={{ xs: 'flex-start', sm: 'center' }}
           spacing={1}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
-            <WarningAmberIcon color="warning" fontSize="small" />
-            <Typography fontWeight={700}>{family.family_code}</Typography>
-            <Chip
-              size="small"
-              variant="outlined"
-              color="warning"
-              label={`${distinctShelters} különböző helyszín`}
-            />
-          </Stack>
+          <Box>
+            <Typography sx={{ fontSize: '1.2rem', fontWeight: 650 }}>{family.family_code}</Typography>
+            <Typography sx={{ fontSize: '0.9rem', fontWeight: 600, color: '#8a4b08', mt: 0.25 }}>
+              {family.members.length} családtag · {distinctShelters} különböző helyen
+            </Typography>
+          </Box>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-            <Button variant="outlined" size="small" onClick={onOpenNotes}>
+            <Button variant="outlined" onClick={onOpenNotes} sx={{ minHeight: 44, borderRadius: '8px', borderColor: '#e3dddc', color: '#1d1718' }}>
               Bejegyzések ({family.notes_count})
             </Button>
-            <Tooltip title={isExpanded ? 'Összecsukás' : 'Részletek és térkép'}>
+            <Tooltip title={isExpanded ? 'Térkép elrejtése' : 'Térkép'}>
               <IconButton
-                size="small"
                 onClick={onToggleExpand}
-                sx={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}
+                aria-label={isExpanded ? 'Térkép elrejtése' : 'Térkép megjelenítése'}
+                sx={{ width: 44, height: 44, transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}
               >
-                <ExpandMoreIcon fontSize="small" />
+                <ExpandMoreIcon />
               </IconButton>
             </Tooltip>
           </Stack>
         </Stack>
 
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1.5 }}>
-          {family.members.map((m) => (
-            <Chip
-              key={m.id}
-              size="small"
-              clickable
-              icon={m.shelter_id ? <HomeWorkIcon fontSize="small" /> : <HelpOutlineIcon fontSize="small" />}
-              label={`${m.full_name}: ${m.current_shelter ?? 'nincs befogadóhelyen'}`}
-              onClick={() => onPersonClick(m.id)}
-              color={m.shelter_id ? 'default' : 'default'}
-              variant={m.shelter_id ? 'filled' : 'outlined'}
-            />
+        {/* Helyszínenként csoportosítva: ki hol van most */}
+        <Box sx={{ mt: 2, borderTop: '1px solid #ece7e6' }}>
+          {Object.entries(
+            family.members.reduce<Record<string, typeof family.members>>((acc, m) => {
+              const key = m.current_shelter ?? '';
+              (acc[key] ??= []).push(m);
+              return acc;
+            }, {}),
+          ).map(([shelterName, members]) => (
+            <Box
+              key={shelterName || 'none'}
+              sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '240px minmax(0, 1fr)' }, columnGap: 2, rowGap: 0.25, py: 1.25, borderBottom: '1px solid #ece7e6' }}
+            >
+              <Stack direction="row" spacing={0.75} alignItems="center" sx={{ fontSize: '0.92rem', fontWeight: 650, color: shelterName ? '#1d1718' : '#8a4b08', '& svg': { fontSize: 18, color: shelterName ? '#6b5e5f' : '#8a4b08' } }}>
+                {shelterName ? <HomeWorkIcon /> : <HelpOutlineIcon />}
+                <span>{shelterName || 'Nincs befogadóhelyen'}</span>
+              </Stack>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 2, rowGap: 0.25 }}>
+                {members.map((m) => (
+                  <Box
+                    key={m.id}
+                    component="button"
+                    type="button"
+                    onClick={() => onPersonClick(m.id)}
+                    sx={{ p: 0, minHeight: 32, border: 0, bgcolor: 'transparent', font: 'inherit', fontSize: '0.92rem', color: '#1d1718', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: '#c9c0bf', textUnderlineOffset: 3, '&:hover': { textDecorationColor: '#1d1718' } }}
+                  >
+                    {m.full_name}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
           ))}
-        </Stack>
+        </Box>
 
         {family.latest_note && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-            Utolsó bejegyzés: {family.latest_note.note} {family.latest_note.resolved && '(megoldva jelölve)'}
+          <Typography sx={{ mt: 1.5, fontSize: '0.9rem', color: '#6b5e5f' }}>
+            <Box component="span" sx={{ color: '#8a7d7e' }}>Utolsó bejegyzés:</Box> {family.latest_note.note}
+            {family.latest_note.resolved && ' (megoldva)'}
           </Typography>
         )}
       </Box>

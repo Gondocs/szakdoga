@@ -83,13 +83,15 @@ describe('FamilyReunificationPage', () => {
     expect(await screen.findByText('Jelenleg nincs szétszakadt család')).toBeInTheDocument();
   });
 
-  it('megjeleníti a szétszakadt családot, a helyszínek számával és a tagok kártyáival', async () => {
+  it('megjeleníti a szétszakadt családot, a helyszínek számával és a tagokat helyszínenként csoportosítva', async () => {
     renderPage();
 
     expect(await screen.findByText('CSAL-001')).toBeInTheDocument();
-    expect(screen.getByText('2 különböző helyszín')).toBeInTheDocument();
-    expect(screen.getByText(/Kovács Béla:.*Győri Sportcsarnok/)).toBeInTheDocument();
-    expect(screen.getByText(/Kovács Béláné:.*Mosonmagyaróvári Iskola/)).toBeInTheDocument();
+    expect(screen.getByText('2 családtag · 2 különböző helyen')).toBeInTheDocument();
+    expect(screen.getByText('Győri Sportcsarnok')).toBeInTheDocument();
+    expect(screen.getByText('Mosonmagyaróvári Iskola')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kovács Béla' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kovács Béláné' })).toBeInTheDocument();
   });
 
   it('a részletek kinyitása előtt nem jelenik meg térkép, kinyitás után igen', async () => {
@@ -99,18 +101,18 @@ describe('FamilyReunificationPage', () => {
 
     expect(screen.queryByText('Hol vannak most')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Részletek és térkép/ }));
+    await user.click(screen.getByRole('button', { name: 'Térkép megjelenítése' }));
 
     expect(await screen.findByText('Hol vannak most')).toBeInTheDocument();
     expect(screen.getByTestId('map')).toBeInTheDocument();
   });
 
-  it('egy családtag kártyájára kattintva a személy adatlapjára navigál', async () => {
+  it('egy családtag nevére kattintva a személy adatlapjára navigál', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('CSAL-001');
 
-    await user.click(screen.getByText(/Kovács Béla:.*Győri Sportcsarnok/));
+    await user.click(screen.getByRole('button', { name: 'Kovács Béla' }));
 
     expect(navigateMock).toHaveBeenCalledWith('/szemelyek/person-1');
   });
