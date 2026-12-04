@@ -1,49 +1,22 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import {
-  Box,
-  Typography,
-  Paper,
-  Stack,
-  Button,
-  TextField,
-  CircularProgress,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  IconButton,
-  InputAdornment,
-  Table,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-  TableContainer,
-  TableSortLabel,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material';
+import { MapContainer, TileLayer, Marker, Popup, useMapEvents } from 'react-leaflet';
+import type { Marker as LeafletMarker } from 'leaflet';
+import { Box, Typography, Stack, Button, TextField, InputAdornment } from '@mui/material';
 import 'leaflet/dist/leaflet.css';
 import { assemblyPointIcon } from '../../lib/leafletIcons';
 import AddIcon from '@mui/icons-material/Add';
-import PlaceIcon from '@mui/icons-material/Place';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import SearchIcon from '@mui/icons-material/Search';
 import { toast } from 'react-toastify';
-import {
-  createAssemblyPoint,
-  deleteAssemblyPoint,
-  fetchAssemblyPoints,
-  updateAssemblyPoint,
-  type AssemblyPointPayload,
-} from '../../lib/api/endpoints';
+import { createAssemblyPoint, deleteAssemblyPoint, fetchAssemblyPoints, updateAssemblyPoint, type AssemblyPointPayload } from '../../lib/api/endpoints';
 import type { AssemblyPoint } from '../../types';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { EmptyState } from '../../components/ui/EmptyState';
+import { FormDialog, FormSection } from '../../components/ui/FormDialog';
+import { RecordCard, RecordCardHeader, RecordCardMenu, RecordCardSkeleton } from '../../components/ui/RecordCard';
+import { DIVIDER, FAINT, INK, INK_MUTED, LINE, MUTED, controlSx, recordListSx } from '../../components/ui/recordCardStyles';
 import { scheduleUndoableDelete } from '../../lib/undoableDelete';
 
 const GYMS_CENTER: [number, number] = [47.75, 17.35];
@@ -52,48 +25,27 @@ export function AssemblyPointListPage() {
   const { eventId } = useParams<{ eventId: string }>();
   const { user } = useAuth();
   const canManage = user?.role?.code === 'admin' || user?.role?.code === 'manager';
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   const [points, setPoints] = useState<AssemblyPoint[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editPoint, setEditPoint] = useState<AssemblyPoint | null>(null);
+  const [dialogPoint, setDialogPoint] = useState<AssemblyPoint | 'new' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AssemblyPoint | null>(null);
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'address'>('name');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   function load() {
     if (!eventId) return;
-    setIsLoading(true);
-    fetchAssemblyPoints(eventId).then(setPoints).finally(() => setIsLoading(false));
+    fetchAssemblyPoints(eventId)
+      .then(setPoints)
+      .finally(() => setIsLoading(false));
   }
 
   useEffect(load, [eventId]);
 
-  function handleSort(column: typeof sortBy) {
-    if (sortBy === column) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(column);
-      setSortDir('asc');
-    }
-  }
-
-  const displayedPoints = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    const filtered = term
-      ? points.filter((p) => p.name.toLowerCase().includes(term) || (p.address ?? '').toLowerCase().includes(term))
-      : points;
-
-    return [...filtered].sort((a, b) => {
-      const result = sortBy === 'address'
-        ? (a.address ?? '').localeCompare(b.address ?? '', 'hu')
-        : a.name.localeCompare(b.name, 'hu');
-      return sortDir === 'asc' ? result : -result;
-    });
-  }, [points, search, sortBy, sortDir]);
+  const displayed = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase('hu');
+    const filtered = term ? points.filter((p) => [p.name, p.address ?? '', p.notes ?? ''].some((v) => v.toLocaleLowerCase('hu').includes(term))) : points;
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name, 'hu'));
+  }, [points, search]);
 
   function handleDelete() {
     if (!deleteTarget) return;
@@ -108,141 +60,124 @@ export function AssemblyPointListPage() {
     });
   }
 
-  if (isLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
-
   return (
-    <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5} sx={{ mb: 3 }}>
-        <Stack direction="row" alignItems="center" spacing={1}>
-          <PlaceIcon color="primary" />
-          <Typography variant="h4" fontWeight={700}>Gyülekezési pontok</Typography>
-        </Stack>
+    <Box sx={{ color: INK }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 3, mb: 4 }}>
+        <Box sx={{ maxWidth: 760 }}>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Gyülekezőpontok
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: MUTED }}>
+            {isLoading ? ' ' : `${points.length} gyülekezőpont · ahol a kitelepítendők összegyűlnek a szállítás előtt.`}
+          </Typography>
+        </Box>
         {canManage && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            Új gyülekezési pont
+          <Button
+            variant="contained"
+            disableElevation
+            startIcon={<AddIcon />}
+            onClick={() => setDialogPoint('new')}
+            sx={{ height: 48, px: 2.5, borderRadius: '8px', fontSize: '0.95rem', width: { xs: '100%', sm: 'auto' } }}
+          >
+            Új gyülekezőpont
           </Button>
         )}
-      </Stack>
+      </Box>
 
       {points.length > 0 && (
-        <Paper variant="outlined" sx={{ overflow: 'hidden', height: 320, mb: 3 }}>
+        <Box sx={{ height: { xs: 260, sm: 340 }, mb: 3, borderRadius: '14px', overflow: 'hidden', border: `1px solid ${LINE}` }}>
           <MapContainer center={GYMS_CENTER} zoom={9} style={{ height: '100%', width: '100%' }}>
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
             {points.map((p) => (
-              <Marker key={p.id} position={[p.lat, p.lng]} icon={assemblyPointIcon}>
+              <Marker key={p.id} position={[Number(p.lat), Number(p.lng)]} icon={assemblyPointIcon}>
                 <Popup>
                   <strong>{p.name}</strong>
-                  {p.address && <><br />{p.address}</>}
+                  {p.address && (
+                    <>
+                      <br />
+                      {p.address}
+                    </>
+                  )}
                 </Popup>
               </Marker>
             ))}
           </MapContainer>
-        </Paper>
+        </Box>
       )}
 
-      <TextField
-        placeholder="Keresés név vagy cím alapján…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        size="small"
-        sx={{ mb: 2, maxWidth: 360 }}
-        fullWidth
-        InputProps={{
-          startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
-        }}
-      />
-
-      {isMobile ? (
-        <Stack spacing={1.5}>
-          {displayedPoints.map((p) => (
-            <Paper key={p.id} variant="outlined" sx={{ p: 2 }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                <Box>
-                  <Typography fontWeight={700}>{p.name}</Typography>
-                  {p.address && <Typography variant="body2" color="text.secondary">{p.address}</Typography>}
-                  <Typography variant="caption" color="text.secondary">
-                    {p.lat.toFixed(5)}, {p.lng.toFixed(5)}
-                  </Typography>
-                  {p.notes && <Typography variant="body2" sx={{ mt: 0.5 }}>{p.notes}</Typography>}
-                </Box>
-                {canManage && (
-                  <Stack direction="row" spacing={0}>
-                    <IconButton size="small" onClick={() => setEditPoint(p)}><EditIcon fontSize="small" /></IconButton>
-                    <IconButton size="small" color="error" onClick={() => setDeleteTarget(p)}><DeleteIcon fontSize="small" /></IconButton>
-                  </Stack>
-                )}
-              </Stack>
-            </Paper>
-          ))}
-          {displayedPoints.length === 0 && <EmptyState title="Még nincs felvéve gyülekezési pont" />}
-        </Stack>
-      ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sortDirection={sortBy === 'name' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'name'} direction={sortBy === 'name' ? sortDir : 'asc'} onClick={() => handleSort('name')}>
-                    Név
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell sortDirection={sortBy === 'address' ? sortDir : false}>
-                  <TableSortLabel active={sortBy === 'address'} direction={sortBy === 'address' ? sortDir : 'asc'} onClick={() => handleSort('address')}>
-                    Cím
-                  </TableSortLabel>
-                </TableCell>
-                <TableCell>Koordináta</TableCell>
-                <TableCell>Megjegyzés</TableCell>
-                {canManage && <TableCell align="right"></TableCell>}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {displayedPoints.map((p) => (
-                <TableRow key={p.id} hover>
-                  <TableCell>{p.name}</TableCell>
-                  <TableCell>{p.address ?? '–'}</TableCell>
-                  <TableCell>{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</TableCell>
-                  <TableCell>{p.notes ?? '–'}</TableCell>
-                  {canManage && (
-                    <TableCell align="right">
-                      <IconButton size="small" onClick={() => setEditPoint(p)}><EditIcon fontSize="small" /></IconButton>
-                      <IconButton size="small" color="error" onClick={() => setDeleteTarget(p)}><DeleteIcon fontSize="small" /></IconButton>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-              {displayedPoints.length === 0 && (
-                <TableRow><TableCell colSpan={canManage ? 5 : 4}><EmptyState title="Még nincs felvéve gyülekezési pont" /></TableCell></TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-
-      {createOpen && eventId && (
-        <AssemblyPointDialog
-          eventId={eventId}
-          point={null}
-          initialCoords={null}
-          onClose={() => setCreateOpen(false)}
-          onSaved={() => {
-            setCreateOpen(false);
-            load();
+      {points.length > 3 && (
+        <TextField
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Keresés név, cím vagy megjegyzés alapján"
+          sx={{ ...controlSx, mb: 3, width: '100%', maxWidth: { sm: 420 } }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+            htmlInput: { 'aria-label': 'Keresés', type: 'search' },
           }}
         />
       )}
 
-      {editPoint && eventId && (
+      {isLoading ? (
+        <Box sx={recordListSx}>
+          {[0, 1].map((i) => (
+            <RecordCardSkeleton key={i} figures={0} />
+          ))}
+        </Box>
+      ) : displayed.length === 0 ? (
+        <Box sx={{ p: 3, border: '1px dashed #d6cfce', borderRadius: '14px' }}>
+          <Typography sx={{ fontWeight: 600 }}>{points.length === 0 ? 'Még nincs gyülekezőpont.' : 'Nincs a keresésnek megfelelő gyülekezőpont.'}</Typography>
+          {points.length === 0 && canManage && (
+            <Typography sx={{ fontSize: '0.95rem', color: MUTED, mt: 0.5 }}>Az „Új gyülekezőpont” gombbal vehet fel egyet, a helyét a térképen jelölheti ki.</Typography>
+          )}
+        </Box>
+      ) : (
+        <Box sx={recordListSx} className="stagger-in">
+          {displayed.map((p) => {
+            const actions = canManage
+              ? [
+                  { label: 'Szerkesztés', icon: <EditOutlinedIcon fontSize="small" />, onClick: () => setDialogPoint(p) },
+                  { label: 'Gyülekezőpont törlése', icon: <DeleteOutlineIcon fontSize="small" />, onClick: () => setDeleteTarget(p), danger: true },
+                ]
+              : [];
+            return (
+              <RecordCard key={p.id} interactive={canManage} menu={actions.length > 0 && <RecordCardMenu label={`${p.name} – további műveletek`} actions={actions} />}>
+                <RecordCardHeader
+                  title={p.name}
+                  subtitle={[p.address ?? 'Cím nincs megadva']}
+                  onOpen={canManage ? () => setDialogPoint(p) : undefined}
+                  openLabel={`${p.name} szerkesztése`}
+                  hasMenu={actions.length > 0}
+                />
+                {p.notes && (
+                  <Box sx={{ mx: { xs: 2.5, sm: 3 }, py: 1.75, borderTop: `1px solid ${DIVIDER}` }}>
+                    <Typography sx={{ fontSize: '0.8rem', color: FAINT, mb: 0.5 }}>Megjegyzés</Typography>
+                    <Typography sx={{ fontSize: '0.95rem', color: INK_MUTED, whiteSpace: 'pre-line' }}>{p.notes}</Typography>
+                  </Box>
+                )}
+              </RecordCard>
+            );
+          })}
+        </Box>
+      )}
+
+      {dialogPoint && eventId && (
         <AssemblyPointDialog
           eventId={eventId}
-          point={editPoint}
+          point={dialogPoint === 'new' ? null : dialogPoint}
           initialCoords={null}
-          onClose={() => setEditPoint(null)}
+          onClose={() => setDialogPoint(null)}
           onSaved={() => {
-            setEditPoint(null);
+            setDialogPoint(null);
             load();
           }}
         />
@@ -250,8 +185,8 @@ export function AssemblyPointListPage() {
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Gyülekezési pont törlése"
-        description={`Biztosan törli a(z) "${deleteTarget?.name}" gyülekezési pontot?`}
+        title="Gyülekezőpont törlése"
+        description={`Biztosan törli a(z) "${deleteTarget?.name}" gyülekezőpontot?`}
         confirmLabel="Törlés"
         severity="error"
         onCancel={() => setDeleteTarget(null)}
@@ -261,10 +196,16 @@ export function AssemblyPointListPage() {
   );
 }
 
+function MapClickCatcher({ onClick }: { onClick: (lat: number, lng: number) => void }) {
+  useMapEvents({ click: (e) => onClick(e.latlng.lat, e.latlng.lng) });
+  return null;
+}
+
 /**
  * A térképes oldal (EventMapPage) is ezt használja "kattintás a térképre →
  * új pont" folyamathoz (initialCoords-szal), ezért innen exportálva, nem
- * duplikálva.
+ * duplikálva. A helyet térképen kell kijelölni (koppintás vagy a jelölő
+ * húzása); a nyers koordináták nem jelennek meg.
  */
 export function AssemblyPointDialog({
   eventId,
@@ -279,20 +220,22 @@ export function AssemblyPointDialog({
   onClose: () => void;
   onSaved: (point: AssemblyPoint) => void;
 }) {
+  const startLat = point ? Number(point.lat) : initialCoords?.lat ?? null;
+  const startLng = point ? Number(point.lng) : initialCoords?.lng ?? null;
   const [name, setName] = useState(point?.name ?? '');
   const [address, setAddress] = useState(point?.address ?? '');
-  const [lat, setLat] = useState(point?.lat ?? initialCoords?.lat ?? GYMS_CENTER[0]);
-  const [lng, setLng] = useState(point?.lng ?? initialCoords?.lng ?? GYMS_CENTER[1]);
+  const [position, setPosition] = useState<[number, number] | null>(startLat !== null && startLng !== null ? [startLat, startLng] : null);
   const [notes, setNotes] = useState(point?.notes ?? '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!position) return;
     setIsSubmitting(true);
     try {
-      const payload: AssemblyPointPayload = { name, address: address || null, lat, lng, notes: notes || null };
+      const payload: AssemblyPointPayload = { name, address: address || null, lat: position[0], lng: position[1], notes: notes || null };
       const saved = point ? await updateAssemblyPoint(point.id, payload) : await createAssemblyPoint(eventId, payload);
-      toast.success('Gyülekezési pont mentve.');
+      toast.success('Gyülekezőpont mentve.');
       onSaved(saved);
     } catch {
       toast.error('A mentés nem sikerült.');
@@ -302,43 +245,49 @@ export function AssemblyPointDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <Box component="form" onSubmit={handleSubmit}>
-        <DialogTitle>{point ? 'Gyülekezési pont szerkesztése' : 'Új gyülekezési pont'}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField label="Név" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
-            <TextField label="Cím" fullWidth value={address} onChange={(e) => setAddress(e.target.value)} />
-            <Stack direction="row" spacing={1}>
-              <TextField
-                label="Szélesség (lat)"
-                type="number"
-                required
-                fullWidth
-                value={lat}
-                onChange={(e) => setLat(Number(e.target.value))}
-                inputProps={{ step: 'any' }}
+    <FormDialog
+      title={point ? 'Gyülekezőpont szerkesztése' : 'Új gyülekezőpont'}
+      subtitle="Ahol a kitelepítendők összegyűlnek, és ahonnan a szállítás indul."
+      onClose={onClose}
+      onSubmit={handleSubmit}
+      submitLabel={point ? 'Változások mentése' : 'Gyülekezőpont felvétele'}
+      isSubmitting={isSubmitting}
+      submitDisabled={!position}
+    >
+      <FormSection title="Alapadatok">
+        <Stack spacing={2}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1.3fr' }, gap: 2 }}>
+            <TextField label="Név" required fullWidth value={name} onChange={(e) => setName(e.target.value)} placeholder="pl. Iskola parkoló" />
+            <TextField label="Cím" fullWidth value={address} onChange={(e) => setAddress(e.target.value)} placeholder="pl. Fő utca 12." />
+          </Box>
+          <TextField label="Megjegyzés" fullWidth multiline minRows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="pl. a tornacsarnok bejáratánál" />
+        </Stack>
+      </FormSection>
+
+      <FormSection title="Hely a térképen" hint={position ? 'A hely ki van jelölve. Húzza a jelölőt vagy koppintson máshová a pontosításhoz.' : 'Koppintson a térképre a gyülekezőpont helyéhez.'}>
+        <Box sx={{ height: { xs: 260, sm: 340 }, borderRadius: '12px', overflow: 'hidden', border: `1.5px solid ${position ? LINE : '#a3172b'}` }}>
+          <MapContainer center={position ?? GYMS_CENTER} zoom={position ? 14 : 9} style={{ height: '100%', width: '100%' }}>
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            <MapClickCatcher onClick={(lat, lng) => setPosition([lat, lng])} />
+            {position && (
+              <Marker
+                position={position}
+                icon={assemblyPointIcon}
+                draggable
+                eventHandlers={{
+                  dragend: (e) => {
+                    const ll = (e.target as LeafletMarker).getLatLng();
+                    setPosition([ll.lat, ll.lng]);
+                  },
+                }}
               />
-              <TextField
-                label="Hosszúság (lng)"
-                type="number"
-                required
-                fullWidth
-                value={lng}
-                onChange={(e) => setLng(Number(e.target.value))}
-                inputProps={{ step: 'any' }}
-              />
-            </Stack>
-            <TextField label="Megjegyzés" fullWidth multiline minRows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={onClose} color="inherit">Mégse</Button>
-          <Button type="submit" variant="contained" disabled={isSubmitting}>
-            {isSubmitting ? 'Mentés…' : 'Mentés'}
-          </Button>
-        </DialogActions>
-      </Box>
-    </Dialog>
+            )}
+          </MapContainer>
+        </Box>
+      </FormSection>
+    </FormDialog>
   );
 }

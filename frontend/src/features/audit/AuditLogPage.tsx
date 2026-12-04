@@ -1,88 +1,97 @@
-import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import {
   Box,
   Typography,
-  Table,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-  TableContainer,
-  Paper,
-  Chip,
-  CircularProgress,
   Collapse,
-  IconButton,
   Stack,
   TextField,
   MenuItem,
   Button,
+  ButtonBase,
   Pagination,
   Switch,
   FormControlLabel,
   Tooltip,
-  Link,
-  useMediaQuery,
-  useTheme,
-  type ChipProps,
+  Skeleton,
+  InputAdornment,
 } from '@mui/material';
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
 import { formatDistanceToNow } from 'date-fns';
 import { hu } from 'date-fns/locale';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import AddCircleIcon from '@mui/icons-material/AddCircle';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
+import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
-import AutoDeleteIcon from '@mui/icons-material/AutoDelete';
-import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
-import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import HomeIcon from '@mui/icons-material/Home';
+import AutoDeleteOutlinedIcon from '@mui/icons-material/AutoDeleteOutlined';
+import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import DirectionsBusOutlinedIcon from '@mui/icons-material/DirectionsBusOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import SearchIcon from '@mui/icons-material/Search';
+import TuneIcon from '@mui/icons-material/Tune';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import type { AuditLogEntry, AuditLogFilterOptions, AuditLogRecordedPayload } from '../../types';
 import { auditLogExportUrl, fetchAuditLogFilterOptions, fetchAuditLogs, type AuditLogFilters } from '../../lib/api/endpoints';
-import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
+import { UnderlineTabs } from '../../components/ui/UnderlineTabs';
+import { DIVIDER, FAINT, INK, LINE, MUTED, controlSx } from '../../components/ui/recordCardStyles';
 import { connectEcho } from '../../lib/echo';
 
 const MAX_LIVE_ENTRIES = 15;
 
-const actionMeta: Record<string, { label: string; icon: ReactNode; color: ChipProps['color'] }> = {
-  create: { label: 'Létrehozás', icon: <AddCircleIcon fontSize="small" />, color: 'success' },
-  update: { label: 'Módosítás', icon: <EditIcon fontSize="small" />, color: 'info' },
-  delete: { label: 'Törlés', icon: <DeleteIcon fontSize="small" />, color: 'error' },
-  checkin: { label: 'Érkeztetés', icon: <LoginIcon fontSize="small" />, color: 'primary' },
-  status_update: { label: 'Státuszváltás', icon: <SwapHorizIcon fontSize="small" />, color: 'secondary' },
-  shelter_transfer: { label: 'Áthelyezés', icon: <SwapHorizIcon fontSize="small" />, color: 'secondary' },
-  qr_issue: { label: 'QR-kód kiadás', icon: <QrCode2Icon fontSize="small" />, color: 'default' },
-  qr_reissue_lost: { label: 'Elveszett kód pótlása', icon: <WarningAmberIcon fontSize="small" />, color: 'warning' },
-  transport_board: { label: 'Felszállás', icon: <DirectionsBusIcon fontSize="small" />, color: 'primary' },
-  transport_alight: { label: 'Leszállás', icon: <DirectionsBusIcon fontSize="small" />, color: 'primary' },
-  transport_import: { label: 'Manifeszt import', icon: <UploadFileIcon fontSize="small" />, color: 'default' },
-  self_update: { label: 'Önkiszolgáló frissítés', icon: <EditIcon fontSize="small" />, color: 'info' },
-  self_arrival_confirmed: { label: 'Érkezés megerősítve', icon: <CheckCircleIcon fontSize="small" />, color: 'success' },
-  self_return_confirmed: { label: 'Hazatérés megerősítve', icon: <HomeIcon fontSize="small" />, color: 'success' },
-  data_retention_purge: { label: 'Adatmegőrzési törlés', icon: <AutoDeleteIcon fontSize="small" />, color: 'error' },
-  login: { label: 'Bejelentkezés', icon: <LoginIcon fontSize="small" />, color: 'default' },
-  logout: { label: 'Kijelentkezés', icon: <LogoutIcon fontSize="small" />, color: 'default' },
-  login_failed: { label: 'Sikertelen bejelentkezés', icon: <WarningAmberIcon fontSize="small" />, color: 'error' },
-  user_create: { label: 'Felhasználó létrehozása', icon: <AddCircleIcon fontSize="small" />, color: 'success' },
-  user_update: { label: 'Felhasználó módosítása', icon: <EditIcon fontSize="small" />, color: 'info' },
-  role_change: { label: 'Szerepkör módosítása', icon: <AdminPanelSettingsIcon fontSize="small" />, color: 'warning' },
+const actionMeta: Record<string, { label: string; icon: ReactNode }> = {
+  create: { label: 'Létrehozás', icon: <AddCircleOutlineIcon /> },
+  update: { label: 'Módosítás', icon: <EditOutlinedIcon /> },
+  delete: { label: 'Törlés', icon: <DeleteOutlineIcon /> },
+  checkin: { label: 'Érkeztetés', icon: <LoginIcon /> },
+  status_update: { label: 'Státuszváltás', icon: <SwapHorizIcon /> },
+  shelter_transfer: { label: 'Áthelyezés', icon: <SwapHorizIcon /> },
+  qr_issue: { label: 'QR-kód kiadás', icon: <QrCode2Icon /> },
+  qr_reissue_lost: { label: 'Elveszett kód pótlása', icon: <WarningAmberIcon /> },
+  transport_board: { label: 'Felszállás', icon: <DirectionsBusOutlinedIcon /> },
+  transport_alight: { label: 'Leszállás', icon: <DirectionsBusOutlinedIcon /> },
+  transport_import: { label: 'Manifeszt import', icon: <UploadFileOutlinedIcon /> },
+  self_update: { label: 'Önkiszolgáló frissítés', icon: <EditOutlinedIcon /> },
+  self_arrival_confirmed: { label: 'Érkezés megerősítve', icon: <CheckCircleOutlineIcon /> },
+  self_return_confirmed: { label: 'Hazatérés megerősítve', icon: <HomeOutlinedIcon /> },
+  data_retention_purge: { label: 'Adatmegőrzési törlés', icon: <AutoDeleteOutlinedIcon /> },
+  login: { label: 'Bejelentkezés', icon: <LoginIcon /> },
+  logout: { label: 'Kijelentkezés', icon: <LogoutIcon /> },
+  login_failed: { label: 'Sikertelen bejelentkezés', icon: <WarningAmberIcon /> },
+  user_create: { label: 'Felhasználó létrehozása', icon: <AddCircleOutlineIcon /> },
+  user_update: { label: 'Felhasználó módosítása', icon: <EditOutlinedIcon /> },
+  role_change: { label: 'Szerepkör módosítása', icon: <AdminPanelSettingsOutlinedIcon /> },
 };
 
 function actionInfo(action: string) {
-  return actionMeta[action] ?? { label: action, icon: <HelpOutlineIcon fontSize="small" />, color: 'default' as ChipProps['color'] };
+  return actionMeta[action] ?? { label: action, icon: <HelpOutlineIcon /> };
 }
+
+const entityTypeLabels: Record<string, string> = {
+  Person: 'Személy',
+  Family: 'Család',
+  EvacuationEvent: 'Esemény',
+  Shelter: 'Befogadóhely',
+  EventShelter: 'Esemény-befogadóhely',
+  Municipality: 'Település',
+  Vehicle: 'Jármű',
+  Transport: 'Szállítás',
+  TransportPassenger: 'Utas',
+  User: 'Felhasználó',
+  Incident: 'Rendkívüli esemény',
+  Registration: 'Regisztráció',
+  AssemblyPoint: 'Gyülekezőpont',
+  CareEvent: 'Ellátási esemény',
+};
 
 function buildEntityLink(entityType: string, entityId: string): string | null {
   switch (entityType) {
@@ -95,6 +104,14 @@ function buildEntityLink(entityType: string, entityId: string): string | null {
     default:
       return null;
   }
+}
+
+/** Az érintett elem olvasható neve az előtte/utána állapotból (név, kód, rendszám…). */
+function entityName(log: AuditLogEntry): string | null {
+  const data = (log.after ?? log.before ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const fullName = [str(data.last_name), str(data.first_name)].filter(Boolean).join(' ');
+  return fullName || str(data.name) || str(data.family_code) || str(data.code) || str(data.plate_number) || str(data.label) || null;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -190,8 +207,10 @@ const FIELD_LABELS: Record<string, string> = {
   resolved_at: 'Lezárás időpontja',
   lat: 'Szélesség',
   lng: 'Hosszúság',
-  public_id: 'Nyilvános azonosító',
-  previous_public_id: 'Korábbi azonosító (visszavont)',
+  // A public_id/previous_public_id a 2026-11-es biztonsági javítás óta nem
+  // kerül a naplóba (bearer titok); a régi bejegyzésekből a migráció törölte.
+  qr_token_id: 'QR-kód azonosító',
+  previous_qr_token_id: 'Korábbi QR-kód azonosító (visszavont)',
   token_hash: 'Token (kódolt)',
   delivery_method: 'Átadás módja',
   delivered_at: 'Átadás időpontja',
@@ -246,49 +265,197 @@ function FieldDiff({ before, after }: { before: Record<string, unknown> | null; 
   const changed = keys.filter((k) => JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null));
 
   if (changed.length === 0) {
-    return <Typography variant="body2" color="text.secondary">Nincs mezőszintű eltérés.</Typography>;
+    return <Typography sx={{ fontSize: '0.9rem', color: MUTED }}>Nincs mezőszintű eltérés.</Typography>;
   }
 
   return (
-    <Table size="small">
-      <TableHead>
-        <TableRow>
-          <TableCell sx={{ border: 0, pl: 0 }}>Mező</TableCell>
-          <TableCell sx={{ border: 0 }}>Régi érték</TableCell>
-          <TableCell sx={{ border: 0, width: 32 }} />
-          <TableCell sx={{ border: 0 }}>Új érték</TableCell>
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {changed.map((key) => (
-          <TableRow key={key} sx={{ '&:nth-of-type(odd)': { bgcolor: 'action.hover' } }}>
-            <TableCell sx={{ border: 0, pl: 0, fontWeight: 700, whiteSpace: 'nowrap' }}>{fieldLabel(key)}</TableCell>
-            <TableCell sx={{ border: 0, color: 'text.secondary' }}>
-              {before ? formatValue(key, before[key]) : '–'}
-            </TableCell>
-            <TableCell sx={{ border: 0, color: 'text.secondary', textAlign: 'center' }}>→</TableCell>
-            <TableCell sx={{ border: 0, fontWeight: 600 }}>{after ? formatValue(key, after[key]) : '–'}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: 'minmax(140px, 0.8fr) minmax(0, 1fr) 24px minmax(0, 1fr)' },
+        columnGap: 1.5,
+        rowGap: { xs: 0.25, sm: 0 },
+        fontSize: '0.9rem',
+      }}
+    >
+      {changed.map((key) => (
+        <Box key={key} sx={{ display: 'contents', '& > *': { py: { sm: 0.9 }, borderTop: { sm: `1px solid ${DIVIDER}` } } }}>
+          <Typography sx={{ fontSize: 'inherit', fontWeight: 650, color: INK, pt: { xs: 1.25 } }}>{fieldLabel(key)}</Typography>
+          <Typography sx={{ fontSize: 'inherit', color: MUTED, wordBreak: 'break-word', textDecoration: before ? 'line-through' : 'none', textDecorationColor: '#c9c0bf' }}>
+            {before ? formatValue(key, before[key]) : '–'}
+          </Typography>
+          <Typography aria-hidden="true" sx={{ fontSize: 'inherit', color: FAINT, display: { xs: 'none', sm: 'block' } }}>
+            →
+          </Typography>
+          <Typography sx={{ fontSize: 'inherit', fontWeight: 600, color: INK, wordBreak: 'break-word' }}>
+            {after ? formatValue(key, after[key]) : '–'}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
   );
 }
 
-function RelativeTime({ value }: { value: string }) {
-  const date = new Date(value);
+function RawJson({ before, after }: { before: unknown; after: unknown }) {
   return (
-    <Tooltip title={date.toLocaleString('hu-HU')}>
-      <span>{formatDistanceToNow(date, { addSuffix: true, locale: hu })}</span>
-    </Tooltip>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
+      {[
+        ['Előtte', before],
+        ['Utána', after],
+      ].map(([label, value]) => (
+        <Box key={label as string} sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: '0.8rem', color: FAINT, mb: 0.5 }}>{label as string}</Typography>
+          <Box component="pre" sx={{ m: 0, p: 1.5, fontSize: '0.75rem', overflowX: 'auto', bgcolor: 'background.paper', border: `1px solid ${DIVIDER}`, borderRadius: '8px' }}>
+            {value ? JSON.stringify(value, null, 2) : '–'}
+          </Box>
+        </Box>
+      ))}
+    </Box>
   );
 }
+
+/* ---------- egy naplóbejegyzés ---------- */
+
+function LogRow({ log, expanded, onToggle, showRawJson }: { log: AuditLogEntry; expanded: boolean; onToggle: () => void; showRawJson: boolean }) {
+  const info = actionInfo(log.action);
+  const hasDiff = !!(log.before || log.after);
+  const link = buildEntityLink(log.entity_type, log.entity_id);
+  const name = entityName(log);
+  const typeLabel = entityTypeLabels[log.entity_type] ?? log.entity_type;
+  const date = new Date(log.created_at);
+  const time = date.toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
+
+  const entity = (
+    <>
+      {name ?? `#${log.entity_id.slice(0, 8)}`}
+      <Box component="span" sx={{ color: FAINT, fontWeight: 400 }}>
+        {' '}
+        · {typeLabel}
+      </Box>
+    </>
+  );
+
+  return (
+    <Box sx={{ '& + &': { borderTop: `1px solid ${DIVIDER}` } }}>
+      <Box
+        sx={{
+          position: 'relative',
+          display: 'grid',
+          gridTemplateColumns: { xs: '52px minmax(0, 1fr) auto', sm: '64px 28px minmax(0, 1fr) auto' },
+          columnGap: 1.5,
+          alignItems: 'center',
+          minHeight: 64,
+          px: { xs: 2, sm: 2.5 },
+          py: 1.25,
+          '&:hover': hasDiff ? { bgcolor: '#faf8f7' } : undefined,
+        }}
+      >
+        <Tooltip title={date.toLocaleString('hu-HU')}>
+          <Typography sx={{ fontSize: '0.95rem', fontWeight: 600, color: INK, fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>
+        </Tooltip>
+        <Box sx={{ display: { xs: 'none', sm: 'flex' }, color: log.significant ? 'primary.main' : MUTED, '& svg': { fontSize: 20 } }}>{info.icon}</Box>
+
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: '0.95rem', lineHeight: 1.4, color: INK, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box component="span" sx={{ fontWeight: 650 }}>
+              {info.label}
+            </Box>
+            <Box component="span" sx={{ color: FAINT }}>
+              {' '}
+              —{' '}
+            </Box>
+            {link ? (
+              <Box
+                component={RouterLink}
+                to={link}
+                sx={{ position: 'relative', zIndex: 1, color: INK, fontWeight: 600, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+              >
+                {entity}
+              </Box>
+            ) : (
+              <Box component="span" sx={{ fontWeight: 600 }}>
+                {entity}
+              </Box>
+            )}
+          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ fontSize: '0.85rem', color: MUTED, mt: 0.25, minWidth: 0 }}>
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {log.user ?? 'Rendszer'}
+              {log.event && ` · ${log.event.code}`}
+            </Box>
+            {log.data_masked && (
+              <Tooltip title="Egyes érzékeny mezők a szerepköre miatt el vannak rejtve.">
+                <VisibilityOffOutlinedIcon sx={{ fontSize: 16, color: FAINT }} aria-label="Részben rejtett adatok" />
+              </Tooltip>
+            )}
+          </Stack>
+        </Box>
+
+        <Stack direction="row" spacing={1} alignItems="center">
+          {log.significant && (
+            <Typography sx={{ fontSize: '0.85rem', fontWeight: 650, color: 'primary.main', whiteSpace: 'nowrap' }}>Jelentős</Typography>
+          )}
+          {hasDiff && (
+            <ButtonBase
+              onClick={onToggle}
+              aria-expanded={expanded}
+              aria-label={expanded ? 'Részletek elrejtése' : 'Részletek megjelenítése'}
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: '8px',
+                color: MUTED,
+                // A gomb ::after rétege az egész sort kattinthatóvá teszi.
+                '&::after': { content: '""', position: 'absolute', inset: 0 },
+                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+              }}
+            >
+              <KeyboardArrowDownIcon sx={{ transition: 'transform 0.2s', transform: expanded ? 'rotate(180deg)' : 'none' }} />
+            </ButtonBase>
+          )}
+        </Stack>
+      </Box>
+
+      {hasDiff && (
+        <Collapse in={expanded} timeout="auto" unmountOnExit>
+          <Box sx={{ px: { xs: 2, sm: 2.5 }, pb: 2.5, pl: { sm: 'calc(20px + 64px + 28px + 24px)' } }}>
+            {showRawJson ? <RawJson before={log.before} after={log.after} /> : <FieldDiff before={log.before} after={log.after} />}
+          </Box>
+        </Collapse>
+      )}
+    </Box>
+  );
+}
+
+function LogRowSkeleton() {
+  return (
+    <Box aria-hidden="true" sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 64, px: 2.5, '& + &': { borderTop: `1px solid ${DIVIDER}` } }}>
+      <Skeleton width={44} height={22} />
+      <Box sx={{ flex: 1 }}>
+        <Skeleton width="55%" height={22} />
+        <Skeleton width="25%" height={18} />
+      </Box>
+    </Box>
+  );
+}
+
+/** "Ma", "Tegnap", különben pl. "2026. november 10., hétfő". */
+function dayLabel(date: Date): string {
+  const today = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOf(today) - startOf(date)) / 86_400_000);
+  if (diffDays === 0) return 'Ma';
+  if (diffDays === 1) return 'Tegnap';
+  return date.toLocaleDateString('hu-HU', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+}
+
+const listBoxSx = { bgcolor: 'background.paper', border: `1px solid ${LINE}`, borderRadius: '14px', overflow: 'hidden' } as const;
+
+/* ---------- oldal ---------- */
+
+type Scope = 'all' | 'significant';
 
 export function AuditLogPage() {
-  const theme = useTheme();
-  const navigate = useNavigate();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [lastPage, setLastPage] = useState(1);
@@ -299,15 +466,17 @@ export function AuditLogPage() {
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [showRawJson, setShowRawJson] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [scope, setScope] = useState<Scope>('all');
   const [dateFrom, setDateFrom] = useState<Date | null>(null);
   const [dateTo, setDateTo] = useState<Date | null>(null);
   const [action, setAction] = useState('');
   const [userId, setUserId] = useState<number | ''>('');
   const [eventId, setEventId] = useState('');
   const [search, setSearch] = useState('');
-  const [significantOnly, setSignificantOnly] = useState(false);
 
   useEffect(() => {
     fetchAuditLogFilterOptions().then(setFilterOptions).catch(() => {});
@@ -320,13 +489,14 @@ export function AuditLogPage() {
       action: action || undefined,
       user_id: userId || undefined,
       event_id: eventId || undefined,
-      q: search || undefined,
-      significant_only: significantOnly || undefined,
+      q: search.trim() || undefined,
+      significant_only: scope === 'significant' || undefined,
       page,
     };
   }
 
-  function load() {
+  // Lapozás, fülváltás vagy a "Szűrés" gomb (reloadKey) tölti újra a listát.
+  useEffect(() => {
     setIsLoading(true);
     fetchAuditLogs(currentFilters())
       .then((res) => {
@@ -337,9 +507,8 @@ export function AuditLogPage() {
       })
       .catch(() => setError('Nincs jogosultsága a napló megtekintéséhez.'))
       .finally(() => setIsLoading(false));
-  }
-
-  useEffect(load, [page]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, scope, reloadKey]);
 
   const [liveEntries, setLiveEntries] = useState<AuditLogRecordedPayload[]>([]);
 
@@ -361,7 +530,7 @@ export function AuditLogPage() {
 
   function applyFilters() {
     setPage(1);
-    setTimeout(load, 0);
+    setReloadKey((k) => k + 1);
   }
 
   function clearFilters() {
@@ -371,308 +540,238 @@ export function AuditLogPage() {
     setUserId('');
     setEventId('');
     setSearch('');
-    setSignificantOnly(false);
     setPage(1);
-    setTimeout(load, 0);
+    setReloadKey((k) => k + 1);
   }
 
-  const hasActiveFilters = dateFrom || dateTo || action || userId || eventId || search || significantOnly;
+  const panelFilterCount = [dateFrom, dateTo, action, userId, eventId].filter(Boolean).length;
+  const hasActiveFilters = panelFilterCount > 0 || search.trim() !== '';
+
+  // Napok szerinti csoportosítás (a lista időrendben, legújabb elöl érkezik).
+  const groups = useMemo(() => {
+    const result: { label: string; entries: AuditLogEntry[] }[] = [];
+    logs.forEach((log) => {
+      const label = dayLabel(new Date(log.created_at));
+      const last = result[result.length - 1];
+      if (last && last.label === label) last.entries.push(log);
+      else result.push({ label, entries: [log] });
+    });
+    return result;
+  }, [logs]);
 
   if (error) return <ErrorState message={error} />;
 
   return (
-    <Box>
-      <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>Műveleti napló</Typography>
-
-      {summary && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Ma {summary.today_count} esemény történt, ebből {summary.today_significant_count} jelentős.
-        </Typography>
-      )}
+    <Box sx={{ color: INK }}>
+      <Box component="header" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 3, mb: 3 }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: { xs: '1.8rem', sm: '2.1rem' }, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>
+            Műveleti napló
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: '0.95rem', color: MUTED }}>
+            {summary
+              ? `Ma ${summary.today_count} művelet történt, ebből ${summary.today_significant_count} jelentős.`
+              : 'Ki, mikor, mit módosított a rendszerben.'}
+          </Typography>
+        </Box>
+        <Button
+          variant="outlined"
+          startIcon={<DownloadIcon />}
+          component="a"
+          href={auditLogExportUrl(currentFilters())}
+          target="_blank"
+          rel="noopener"
+          sx={{ height: 48, px: 2.5, borderRadius: '8px', borderColor: LINE, color: INK, width: { xs: '100%', sm: 'auto' } }}
+        >
+          CSV export
+        </Button>
+      </Box>
 
       {liveEntries.length > 0 && (
-        <Paper variant="outlined" sx={{ p: 1.5, mb: 3 }}>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-            <Box
-              sx={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                bgcolor: 'success.main',
-                animation: 'pulse 2s infinite',
-                '@keyframes pulse': {
-                  '0%, 100%': { opacity: 1 },
-                  '50%': { opacity: 0.3 },
-                },
-              }}
-            />
-            <Typography variant="subtitle2" color="text.secondary">
-              Élő aktivitás
-            </Typography>
-          </Stack>
-          <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', pb: 0.5 }}>
-            {liveEntries.map((entry, index) => {
-              const info = actionInfo(entry.action);
-              return (
-                <Chip
-                  key={`${entry.id}-${index}`}
-                  size="small"
-                  icon={info.icon as ReactElement}
-                  color={entry.significant ? 'warning' : info.color}
-                  variant={entry.significant ? 'filled' : 'outlined'}
-                  label={`${info.label} · ${entry.user_name} · ${formatDistanceToNow(new Date(entry.created_at), { addSuffix: true, locale: hu })}`}
-                  sx={{ flexShrink: 0 }}
-                />
-              );
-            })}
-          </Stack>
-        </Paper>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            mb: 3,
+            px: 2,
+            minHeight: 44,
+            border: `1px solid ${LINE}`,
+            borderRadius: '10px',
+            bgcolor: 'background.paper',
+            overflow: 'hidden',
+          }}
+        >
+          <Box
+            aria-hidden="true"
+            sx={{
+              width: 8,
+              height: 8,
+              flexShrink: 0,
+              borderRadius: '50%',
+              bgcolor: 'success.main',
+              animation: 'live-pulse 2s infinite',
+              '@keyframes live-pulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.3 } },
+              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+            }}
+          />
+          <Typography sx={{ fontSize: '0.85rem', fontWeight: 650, flexShrink: 0 }}>Élő</Typography>
+          <Box sx={{ display: 'flex', gap: 3, overflowX: 'auto', scrollbarWidth: 'none', py: 1.25 }}>
+            {liveEntries.map((entry, index) => (
+              <Typography
+                key={`${entry.id}-${index}`}
+                sx={{ fontSize: '0.85rem', color: entry.significant ? 'primary.main' : MUTED, whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                <Box component="span" sx={{ fontWeight: 600, color: entry.significant ? 'primary.main' : INK }}>
+                  {actionInfo(entry.action).label}
+                </Box>{' '}
+                · {entry.user_name} · {formatDistanceToNow(new Date(entry.created_at), { addSuffix: true, locale: hu })}
+              </Typography>
+            ))}
+          </Box>
+        </Box>
       )}
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ xs: 'stretch', sm: 'flex-end' }} flexWrap="wrap" useFlexGap>
-          <DateTimePicker
-            label="Kezdő időpont"
-            value={dateFrom}
-            onChange={setDateFrom}
-            ampm={false}
-            format="yyyy.MM.dd HH:mm"
-            slotProps={{ textField: { size: 'small' } }}
-          />
-          <DateTimePicker
-            label="Záró időpont"
-            value={dateTo}
-            onChange={setDateTo}
-            ampm={false}
-            format="yyyy.MM.dd HH:mm"
-            slotProps={{ textField: { size: 'small' } }}
-          />
-          <TextField select label="Művelet" size="small" value={action} onChange={(e) => setAction(e.target.value)} sx={{ minWidth: 180, flex: 1 }}>
-            <MenuItem value="">Összes</MenuItem>
-            {Object.entries(actionMeta).map(([value, meta]) => (
-              <MenuItem key={value} value={value}>{meta.label}</MenuItem>
-            ))}
-          </TextField>
+      <Box
+        component="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          applyFilters();
+        }}
+        sx={{ mb: 3 }}
+      >
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
           <TextField
-            select
-            label="Felhasználó"
-            size="small"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value ? Number(e.target.value) : '')}
-            sx={{ minWidth: 180, flex: 1 }}
-          >
-            <MenuItem value="">Összes</MenuItem>
-            {filterOptions.users.map((u) => (
-              <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Esemény"
-            size="small"
-            value={eventId}
-            onChange={(e) => setEventId(e.target.value)}
-            sx={{ minWidth: 200, flex: 1 }}
-          >
-            <MenuItem value="">Összes</MenuItem>
-            {filterOptions.events.map((ev) => (
-              <MenuItem key={ev.id} value={ev.id}>{ev.code} — {ev.name}</MenuItem>
-            ))}
-          </TextField>
-        </Stack>
-
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }} flexWrap="wrap" useFlexGap>
-          <TextField
-            label="Szabad szöveges keresés"
-            size="small"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Felhasználó neve, entitás azonosítója…"
-            sx={{ minWidth: 240, flex: 1 }}
+            placeholder="Keresés felhasználó vagy azonosító alapján"
+            sx={{ ...controlSx, flex: 1, maxWidth: { sm: 420 } }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              },
+              htmlInput: { 'aria-label': 'Keresés felhasználó vagy azonosító alapján', type: 'search' },
+            }}
           />
-          <FormControlLabel
-            control={<Switch checked={significantOnly} onChange={(e) => setSignificantOnly(e.target.checked)} size="small" />}
-            label="Csak jelentős változások"
-          />
-          <Button variant="contained" onClick={applyFilters}>Szűrés</Button>
-          {hasActiveFilters && <Button color="inherit" onClick={clearFilters}>Törlés</Button>}
           <Button
-            variant="text"
-            startIcon={<DownloadIcon />}
-            component="a"
-            href={auditLogExportUrl(currentFilters())}
-            target="_blank"
-            rel="noopener"
+            onClick={() => setFiltersOpen((v) => !v)}
+            startIcon={<TuneIcon />}
+            aria-expanded={filtersOpen}
+            sx={{ height: 48, px: 2, borderRadius: '8px', border: `1px solid ${filtersOpen ? INK : LINE}`, bgcolor: 'background.paper', color: INK }}
           >
-            CSV export
+            Szűrők{panelFilterCount > 0 && ` (${panelFilterCount})`}
           </Button>
-          <FormControlLabel
-            control={<Switch checked={showRawJson} onChange={(e) => setShowRawJson(e.target.checked)} size="small" />}
-            label="Nyers JSON nézet"
-            sx={{ ml: { sm: 'auto' } }}
-          />
+          <Button type="submit" variant="contained" disableElevation sx={{ height: 48, px: 3, borderRadius: '8px' }}>
+            Szűrés
+          </Button>
+          {hasActiveFilters && (
+            <Button onClick={clearFilters} color="inherit" sx={{ height: 48, color: MUTED }}>
+              Szűrők törlése
+            </Button>
+          )}
         </Stack>
-      </Paper>
+
+        <Collapse in={filtersOpen}>
+          <Box sx={{ mt: 1.5, p: { xs: 2, sm: 2.5 }, border: `1px solid ${LINE}`, borderRadius: '14px', bgcolor: 'background.paper' }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2 }}>
+              <DateTimePicker label="Időszak kezdete" value={dateFrom} onChange={setDateFrom} ampm={false} format="yyyy.MM.dd HH:mm" />
+              <DateTimePicker label="Időszak vége" value={dateTo} onChange={setDateTo} ampm={false} format="yyyy.MM.dd HH:mm" />
+              <TextField select label="Művelet" value={action} onChange={(e) => setAction(e.target.value)}>
+                <MenuItem value="">Összes</MenuItem>
+                {Object.entries(actionMeta).map(([value, meta]) => (
+                  <MenuItem key={value} value={value} sx={{ minHeight: 44 }}>
+                    {meta.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField select label="Felhasználó" value={userId} onChange={(e) => setUserId(e.target.value ? Number(e.target.value) : '')}>
+                <MenuItem value="">Összes</MenuItem>
+                {filterOptions.users.map((u) => (
+                  <MenuItem key={u.id} value={u.id} sx={{ minHeight: 44 }}>
+                    {u.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField select label="Esemény" value={eventId} onChange={(e) => setEventId(e.target.value)}>
+                <MenuItem value="">Összes</MenuItem>
+                {filterOptions.events.map((ev) => (
+                  <MenuItem key={ev.id} value={ev.id} sx={{ minHeight: 44 }}>
+                    {ev.code} — {ev.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <FormControlLabel
+                control={<Switch checked={showRawJson} onChange={(e) => setShowRawJson(e.target.checked)} />}
+                label="Részleteknél nyers JSON"
+                sx={{ m: 0, minHeight: 56 }}
+              />
+            </Box>
+          </Box>
+        </Collapse>
+      </Box>
+
+      <Box sx={{ mb: 3 }}>
+        <UnderlineTabs<Scope>
+          ariaLabel="Bejegyzések köre"
+          value={scope}
+          onChange={(value) => {
+            setScope(value);
+            setPage(1);
+          }}
+          tabs={[
+            { key: 'all', label: 'Minden művelet' },
+            { key: 'significant', label: 'Csak jelentős' },
+          ]}
+        />
+      </Box>
 
       {isLoading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
-      ) : isMobile ? (
-        <Stack spacing={1.5}>
-          {logs.map((log) => {
-            const isExpanded = expandedId === log.id;
-            const hasDiff = log.before || log.after;
-            const info = actionInfo(log.action);
-            const link = buildEntityLink(log.entity_type, log.entity_id);
-            return (
-              <Paper
-                key={log.id}
-                variant="outlined"
-                sx={{ p: 2, cursor: hasDiff ? 'pointer' : 'default', ...(log.significant && { borderColor: 'error.main', bgcolor: 'error.50' }) }}
-                onClick={() => hasDiff && setExpandedId(isExpanded ? null : log.id)}
-              >
-                <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                  <Box>
-                    <Typography variant="body2" color="text.secondary"><RelativeTime value={log.created_at} /></Typography>
-                    <Typography fontWeight={700}>
-                      {link ? (
-                        <Link component="button" onClick={(e) => { e.stopPropagation(); navigate(link); }} underline="hover">
-                          {log.entity_type} #{log.entity_id.slice(0, 8)}
-                        </Link>
-                      ) : (
-                        <>{log.entity_type} #{log.entity_id.slice(0, 8)}</>
-                      )}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">{log.user ?? '–'}</Typography>
-                  </Box>
-                  <Chip size="small" icon={info.icon as never} label={info.label} color={info.color} variant={log.significant ? 'filled' : 'outlined'} />
-                </Stack>
-                {log.data_masked && (
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                    Egyes érzékeny mezők a szerepköre miatt el vannak rejtve.
-                  </Typography>
-                )}
-                <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                  <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-                    {showRawJson ? (
-                      <>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Előtte</Typography>
-                        <Box component="pre" sx={{ fontSize: '0.7rem', overflowX: 'auto', m: 0 }}>
-                          {log.before ? JSON.stringify(log.before, null, 2) : '–'}
-                        </Box>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700} display="block" sx={{ mt: 1 }}>Utána</Typography>
-                        <Box component="pre" sx={{ fontSize: '0.7rem', overflowX: 'auto', m: 0 }}>
-                          {log.after ? JSON.stringify(log.after, null, 2) : '–'}
-                        </Box>
-                      </>
-                    ) : (
-                      <FieldDiff before={log.before} after={log.after} />
-                    )}
-                  </Box>
-                </Collapse>
-              </Paper>
-            );
-          })}
-          {logs.length === 0 && <EmptyState title="Nincs naplóbejegyzés" description="A jelenlegi szűrésnek megfelelő időszakban nem történt rögzített művelet." />}
-        </Stack>
+        <Box sx={listBoxSx}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <LogRowSkeleton key={i} />
+          ))}
+        </Box>
+      ) : logs.length === 0 ? (
+        <Box sx={{ p: 3, border: '1px dashed #d6cfce', borderRadius: '14px' }}>
+          <Typography sx={{ fontWeight: 600 }}>Nincs naplóbejegyzés.</Typography>
+          <Typography sx={{ fontSize: '0.95rem', color: MUTED, mt: 0.5 }}>
+            A jelenlegi szűrésnek megfelelő időszakban nem történt rögzített művelet.
+          </Typography>
+        </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell width={40}></TableCell>
-                <TableCell>Időpont</TableCell>
-                <TableCell>Felhasználó</TableCell>
-                <TableCell>Művelet</TableCell>
-                <TableCell>Entitás</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {logs.map((log) => {
-                const isExpanded = expandedId === log.id;
-                const hasDiff = log.before || log.after;
-                const info = actionInfo(log.action);
-                const link = buildEntityLink(log.entity_type, log.entity_id);
-                return (
-                  <Fragment key={log.id}>
-                    <TableRow
-                      hover
-                      sx={{ cursor: hasDiff ? 'pointer' : 'default', ...(log.significant && { bgcolor: 'error.50' }) }}
-                      onClick={() => hasDiff && setExpandedId(isExpanded ? null : log.id)}
-                    >
-                      <TableCell>
-                        {hasDiff && (
-                          <IconButton size="small">
-                            {isExpanded ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
-                          </IconButton>
-                        )}
-                      </TableCell>
-                      <TableCell><RelativeTime value={log.created_at} /></TableCell>
-                      <TableCell>{log.user ?? '–'}</TableCell>
-                      <TableCell>
-                        <Chip size="small" icon={info.icon as never} label={info.label} color={info.color} variant={log.significant ? 'filled' : 'outlined'} />
-                      </TableCell>
-                      <TableCell>
-                        {link ? (
-                          <Link component="button" onClick={(e) => { e.stopPropagation(); navigate(link); }} underline="hover">
-                            {log.entity_type} #{log.entity_id.slice(0, 8)}
-                          </Link>
-                        ) : (
-                          <>{log.entity_type} #{log.entity_id.slice(0, 8)}</>
-                        )}
-                        {log.data_masked && (
-                          <Tooltip title="Egyes érzékeny mezők a szerepköre miatt el vannak rejtve.">
-                            <WarningAmberIcon fontSize="inherit" color="disabled" sx={{ ml: 0.5, verticalAlign: 'middle' }} />
-                          </Tooltip>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                    {hasDiff && (
-                      <TableRow>
-                        <TableCell colSpan={5} sx={{ p: 0, borderBottom: isExpanded ? undefined : 'none' }}>
-                          <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                            <Box sx={{ p: 2, bgcolor: 'action.hover' }}>
-                              {showRawJson ? (
-                                <Stack direction="row" spacing={4} flexWrap="wrap">
-                                  <Box sx={{ minWidth: 240 }}>
-                                    <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Előtte</Typography>
-                                    <Box component="pre" sx={{ fontSize: '0.75rem', overflowX: 'auto', m: 0 }}>
-                                      {log.before ? JSON.stringify(log.before, null, 2) : '–'}
-                                    </Box>
-                                  </Box>
-                                  <Box sx={{ minWidth: 240 }}>
-                                    <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Utána</Typography>
-                                    <Box component="pre" sx={{ fontSize: '0.75rem', overflowX: 'auto', m: 0 }}>
-                                      {log.after ? JSON.stringify(log.after, null, 2) : '–'}
-                                    </Box>
-                                  </Box>
-                                </Stack>
-                              ) : (
-                                <FieldDiff before={log.before} after={log.after} />
-                              )}
-                            </Box>
-                          </Collapse>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </Fragment>
-                );
-              })}
-              {logs.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={5}>
-                    <EmptyState title="Nincs naplóbejegyzés" description="A jelenlegi szűrésnek megfelelő időszakban nem történt rögzített művelet." />
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <Stack key={`${scope}-${page}-${reloadKey}`} spacing={3} className="stagger-in">
+          {groups.map((group) => (
+            <Box component="section" key={group.label}>
+              <Stack direction="row" alignItems="baseline" spacing={1} sx={{ mb: 1.25 }}>
+                <Typography component="h2" sx={{ fontSize: '1.05rem', fontWeight: 700, '&::first-letter': { textTransform: 'uppercase' } }}>
+                  {group.label}
+                </Typography>
+                <Typography sx={{ fontSize: '0.9rem', color: FAINT }}>{group.entries.length}</Typography>
+              </Stack>
+              <Box sx={listBoxSx}>
+                {group.entries.map((log) => (
+                  <LogRow
+                    key={log.id}
+                    log={log}
+                    expanded={expandedId === log.id}
+                    onToggle={() => setExpandedId(expandedId === log.id ? null : log.id)}
+                    showRawJson={showRawJson}
+                  />
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Stack>
       )}
 
       {lastPage > 1 && (
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
-          <Typography variant="body2" color="text.secondary">{total} bejegyzés összesen</Typography>
-          <Pagination count={lastPage} page={page} onChange={(_, value) => setPage(value)} color="primary" />
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 3 }} flexWrap="wrap" useFlexGap>
+          <Typography sx={{ fontSize: '0.9rem', color: MUTED }}>{total} bejegyzés összesen</Typography>
+          <Pagination count={lastPage} page={page} onChange={(_, value) => setPage(value)} color="primary" size="large" />
         </Stack>
       )}
     </Box>

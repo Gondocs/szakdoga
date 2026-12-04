@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Paper, Stack, Typography, Button, IconButton, Tooltip } from '@mui/material';
+import { Box, Stack, Typography, Button, IconButton, Tooltip } from '@mui/material';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import CloseIcon from '@mui/icons-material/Close';
@@ -61,16 +61,19 @@ export function GettingStartedCard({ eventId, sheltersAssigned, hasRegistrations
   ];
 
   return (
-    <Paper variant="outlined" sx={{ p: 2.5, mb: 3, borderColor: 'primary.main', borderWidth: 2 }}>
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
-        <Typography variant="h6" fontWeight={700} sx={{ mb: 1.5 }}>Kezdő lépések</Typography>
+    <Box component="section" sx={{ px: { xs: 2.5, sm: 3 }, py: 2.5, mb: 3, bgcolor: 'background.paper', border: '1px solid #e3dddc', borderRadius: '14px' }}>
+      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" sx={{ mb: 1.5 }}>
+        <Box>
+          <Typography component="h2" sx={{ fontSize: '1.15rem', fontWeight: 700 }}>Kezdő lépések</Typography>
+          <Typography sx={{ fontSize: '0.9rem', color: '#6b5e5f', mt: 0.25 }}>Egy új esemény elindításához ezekre van szükség.</Typography>
+        </Box>
         <Tooltip title="Elrejtés">
-          <IconButton size="small" onClick={handleDismiss}><CloseIcon fontSize="small" /></IconButton>
+          <IconButton onClick={handleDismiss} aria-label="Elrejtés"><CloseIcon fontSize="small" /></IconButton>
         </Tooltip>
       </Stack>
-      <Stack spacing={1.25}>
+      <Stack sx={{ '& > * + *': { borderTop: '1px solid #ece7e6' } }}>
         {steps.map((step, index) => (
-          <Stack key={index} direction="row" alignItems="center" spacing={1.5}>
+          <Stack key={index} direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: 52, py: 0.75 }}>
             {step.done === null ? (
               <RadioButtonUncheckedIcon fontSize="small" sx={{ color: 'text.disabled' }} />
             ) : step.done ? (
@@ -85,11 +88,11 @@ export function GettingStartedCard({ eventId, sheltersAssigned, hasRegistrations
               {step.label}
             </Typography>
             {step.action && (
-              <Button size="small" onClick={step.onClick}>{step.action}</Button>
+              <Button onClick={step.onClick} sx={{ minHeight: 40, borderRadius: '8px' }}>{step.action}</Button>
             )}
           </Stack>
         ))}
       </Stack>
-    </Paper>
+    </Box>
   );
 }

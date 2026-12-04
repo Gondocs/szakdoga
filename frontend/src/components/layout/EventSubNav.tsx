@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Paper, Stack, Box, Typography, IconButton, Tooltip, Divider } from '@mui/material';
+import { Stack, Box, Typography, IconButton, Tooltip, Divider } from '@mui/material';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -132,14 +132,20 @@ export function EventSubNav({ eventId }: { eventId: string }) {
   }
 
   return (
-    <Paper
-      variant="outlined"
+    <Box
+      component="nav"
+      aria-label="Esemény menü"
       sx={{
-        p: 1,
         width: { xs: '100%', md: collapsed ? WIDTH_COLLAPSED : WIDTH_EXPANDED },
         flexShrink: 0,
         alignSelf: 'flex-start',
         transition: 'width 0.15s ease',
+        // Telefonon/álló táblagépen keretes dobozként, széles kijelzőn
+        // háttér nélküli oldalsávként jelenik meg.
+        p: { xs: 1, md: 0 },
+        border: { xs: '1px solid #e3dddc', md: 'none' },
+        borderRadius: { xs: '14px', md: 0 },
+        bgcolor: { xs: 'background.paper', md: 'transparent' },
         // A menü a saját tartalmához igazodó magasságú, ezért hosszú
         // aloldalakon (pl. a dashboard) lejjebb görgetve simán "kifutott
         // volna" a nézetből, a tartalom pedig továbbra is csak a menü
@@ -156,12 +162,10 @@ export function EventSubNav({ eventId }: { eventId: string }) {
         {eventNavGroups.map((group, groupIndex) => (
           <Box key={group.label ?? 'root'}>
             {group.label && (collapsed ? (
-              <Divider sx={{ my: 0.75 }} />
+              <Divider sx={{ my: 1, borderColor: '#e3dddc' }} />
             ) : (
               <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: 'block', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, pt: groupIndex === 0 ? 0.5 : 1.75, pb: 0.75, px: 1.5 }}
+                sx={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#8a7d7e', pt: groupIndex === 0 ? 0.5 : 2.25, pb: 0.75, px: 1.5 }}
               >
                 {group.label}
               </Typography>
@@ -179,26 +183,29 @@ export function EventSubNav({ eventId }: { eventId: string }) {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: collapsed ? 'center' : 'flex-start',
-                      gap: 1.375,
+                      gap: 1.5,
                       width: '100%',
                       minHeight: 44,
                       px: collapsed ? 0 : 1.5,
                       py: 1,
-                      border: 'none',
-                      borderLeft: '3px solid',
-                      borderLeftColor: isActive ? 'primary.main' : 'transparent',
-                      borderRadius: 1,
-                      bgcolor: isActive ? 'rgba(163, 23, 43, 0.09)' : 'transparent',
-                      color: isActive ? 'primary.main' : 'text.primary',
-                      fontWeight: isActive ? 700 : 500,
-                      fontSize: '0.875rem',
+                      border: '1px solid',
+                      borderColor: isActive ? '#e3dddc' : 'transparent',
+                      borderRadius: '10px',
+                      bgcolor: isActive ? 'background.paper' : 'transparent',
+                      boxShadow: isActive ? '0 1px 2px rgba(29, 23, 24, 0.06)' : 'none',
+                      color: '#1d1718',
+                      fontWeight: isActive ? 650 : 500,
+                      fontSize: '0.92rem',
+                      lineHeight: 1.3,
                       fontFamily: 'inherit',
                       textAlign: 'left',
                       cursor: 'pointer',
-                      '&:hover': { bgcolor: isActive ? 'rgba(163, 23, 43, 0.09)' : 'action.hover' },
+                      transition: 'background-color 0.15s, border-color 0.15s',
+                      '&:hover': { bgcolor: isActive ? 'background.paper' : 'rgba(29, 23, 24, 0.05)' },
+                      '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
                     }}
                   >
-                    <Box sx={{ display: 'flex', color: isActive ? 'primary.main' : 'text.secondary' }}>{item.icon}</Box>
+                    <Box sx={{ display: 'flex', color: isActive ? 'primary.main' : '#6b5e5f' }}>{item.icon}</Box>
                     {!collapsed && item.label}
                   </Box>
                 );
@@ -215,15 +222,14 @@ export function EventSubNav({ eventId }: { eventId: string }) {
           </Box>
         ))}
 
-        <Divider sx={{ mt: 0.5 }} />
-        <Box sx={{ display: 'flex', justifyContent: collapsed ? 'center' : 'flex-end' }}>
+        <Box sx={{ display: { xs: 'none', md: 'flex' }, justifyContent: collapsed ? 'center' : 'flex-start', pt: 1.5 }}>
           <Tooltip title={collapsed ? 'Menü kibontása' : 'Menü összecsukása'} placement="right">
-            <IconButton onClick={toggleCollapsed} size="small">
+            <IconButton onClick={toggleCollapsed} aria-label={collapsed ? 'Menü kibontása' : 'Menü összecsukása'} sx={{ width: 40, height: 40, color: '#6b5e5f' }}>
               {collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         </Box>
       </Stack>
-    </Paper>
+    </Box>
   );
 }

@@ -41,8 +41,16 @@ export function LoginPage() {
         toast.success('Sikeres bejelentkezés.');
         navigate('/');
       }
-    } catch {
-      toast.error('A megadott hitelesítő adatok nem egyeznek a nyilvántartással.');
+    } catch (err: unknown) {
+      // 429 = a backend login rate limitje (túl sok hibás jelszó): ilyenkor a
+      // szerver üzenetét mutatjuk (benne a várakozási idővel), egyébként az
+      // általános, semmit el nem áruló hibaüzenetet.
+      const apiError = err as { response?: { status?: number; data?: { errors?: Record<string, string[]> } } };
+      toast.error(
+        apiError?.response?.status === 429
+          ? apiError.response.data?.errors?.email?.[0] ?? 'Túl sok sikertelen bejelentkezési kísérlet.'
+          : 'A megadott hitelesítő adatok nem egyeznek a nyilvántartással.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -55,8 +63,9 @@ export function LoginPage() {
       await verifyTwoFactor(code);
       toast.success('Sikeres bejelentkezés.');
       navigate('/');
-    } catch {
-      toast.error('Hibás vagy lejárt kód.');
+    } catch (err: unknown) {
+      const apiError = err as { response?: { data?: { errors?: Record<string, string[]> } } };
+      toast.error(apiError?.response?.data?.errors?.code?.[0] ?? 'Hibás vagy lejárt kód.');
     } finally {
       setIsSubmitting(false);
     }
@@ -79,8 +88,11 @@ export function LoginPage() {
           return current - 1;
         });
       }, 1000);
-    } catch {
-      toast.error('A kód újraküldése nem sikerült.');
+    } catch (err: unknown) {
+      // Pl. túllépte az újraküldési limitet: a backend lezárta a pending
+      // belépést, ezt az üzenetet mutatjuk.
+      const apiError = err as { response?: { data?: { errors?: Record<string, string[]> } } };
+      toast.error(apiError?.response?.data?.errors?.code?.[0] ?? 'A kód újraküldése nem sikerült.');
     }
   }
 

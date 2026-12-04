@@ -82,8 +82,11 @@ export async function updateProfile(payload: UpdateProfilePayload): Promise<User
   return data.data;
 }
 
-export async function updateTwoFactorPreference(enabled: boolean): Promise<User> {
-  const { data } = await apiClient.put<{ data: User }>('/api/me/two-factor', { enabled });
+export async function updateTwoFactorPreference(enabled: boolean, currentPassword?: string): Promise<User> {
+  const { data } = await apiClient.put<{ data: User }>('/api/me/two-factor', {
+    enabled,
+    current_password: currentPassword,
+  });
   return data.data;
 }
 

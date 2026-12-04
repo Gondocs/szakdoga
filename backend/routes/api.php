@@ -23,7 +23,10 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VehicleController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/login', [AuthController::class, 'login']);
+// Két szintű brute-force védelem: (1) ez az IP-alapú háló az összes fiókra
+// együtt (credential stuffing / password spraying ellen), (2) az
+// AuthController::login()-ban e-mail+IP páronkénti limit (5 hiba / perc).
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1');
 
 // A tényleges brute-force elleni védelem az AuthController-ben van (max.
 // 5 hibás kód után a pending belépés lezárul); ez a throttle csak egy
@@ -46,6 +49,15 @@ Route::middleware('throttle:20,1')->group(function () {
     Route::post('/public/self-profile/{publicId}/confirm-arrival', [SelfServiceController::class, 'confirmArrival']);
     Route::post('/public/self-profile/{publicId}/confirm-return', [SelfServiceController::class, 'confirmReturn']);
 });
+
+// Okmányfotó kiszolgálása: nem session-, hanem aláírás-alapú (a
+// PersonResource csak jogosult szerepkörnek generál ilyen URL-t, 15 perces
+// lejárattal) — így <img src>-ként is működik, de az URL lejárat után vagy
+// manipulált paraméterekkel 403-at ad.
+Route::get('/persons/{person}/document-photo/{side}', [PersonController::class, 'showDocumentPhoto'])
+    ->whereIn('side', ['front', 'back'])
+    ->middleware(['signed', 'throttle:120,1'])
+    ->name('persons.document-photo.show');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);

@@ -127,8 +127,8 @@ class TwoFactorAuthTest extends TestCase
         $this->assertGuest();
     }
 
-    // A kód újraküldése új kódot generál és kiküld, a próbálkozás-számlálót
-    // pedig visszaállítja.
+    // A kód újraküldése új kódot generál és kiküld. (A próbálkozás-számlálót
+    // szándékosan NEM állítja vissza — lásd SecurityHardeningTest.)
     public function test_resend_issues_a_new_code(): void
     {
         Mail::fake();

@@ -20,6 +20,11 @@ import {
   Link,
   Switch,
   FormControlLabel,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions,
 } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
@@ -81,6 +86,10 @@ export function SettingsPage() {
   const [loginHistory, setLoginHistory] = useState<LoginHistoryEntry[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isTogglingTwoFactor, setIsTogglingTwoFactor] = useState(false);
+  // A 2FA kikapcsolásához a backend a jelenlegi jelszót is kéri
+  // (biztonságcsökkentő művelet), ezt egy külön párbeszédablak kéri be.
+  const [disableDialogOpen, setDisableDialogOpen] = useState(false);
+  const [disablePassword, setDisablePassword] = useState('');
 
   useEffect(() => {
     fetchLoginHistory().then(setLoginHistory).catch(() => setLoginHistory([])).finally(() => setIsLoadingHistory(false));
@@ -125,14 +134,17 @@ export function SettingsPage() {
 
   // A 2FA-kapcsoló azonnal, a profilűrlaptól függetlenül alkalmazódik —
   // ez egy önálló biztonsági beállítás, nem kell hozzá a "Mentés" gomb.
-  async function handleTwoFactorToggle(enabled: boolean) {
+  async function handleTwoFactorToggle(enabled: boolean, currentPasswordForDisable?: string) {
     setIsTogglingTwoFactor(true);
     try {
-      const updated = await updateTwoFactorPreference(enabled);
+      const updated = await updateTwoFactorPreference(enabled, currentPasswordForDisable);
       setUser(updated);
+      setDisableDialogOpen(false);
+      setDisablePassword('');
       toast.success(enabled ? 'Kétfaktoros hitelesítés bekapcsolva.' : 'Kétfaktoros hitelesítés kikapcsolva.');
-    } catch {
-      toast.error('A beállítás mentése nem sikerült.');
+    } catch (err: unknown) {
+      const apiError = err as { response?: { data?: { errors?: Record<string, string[]> } } };
+      toast.error(apiError?.response?.data?.errors?.current_password?.[0] ?? 'A beállítás mentése nem sikerült.');
     } finally {
       setIsTogglingTwoFactor(false);
     }
@@ -285,11 +297,57 @@ export function SettingsPage() {
                 <Switch
                   checked={user?.two_factor_enabled ?? true}
                   disabled={isTogglingTwoFactor}
-                  onChange={(e) => handleTwoFactorToggle(e.target.checked)}
+                  onChange={(e) => (e.target.checked ? handleTwoFactorToggle(true) : setDisableDialogOpen(true))}
                 />
               }
               label={user?.two_factor_enabled ?? true ? 'Bekapcsolva' : 'Kikapcsolva'}
             />
+            <Dialog
+              open={disableDialogOpen}
+              onClose={() => {
+                setDisableDialogOpen(false);
+                setDisablePassword('');
+              }}
+              fullWidth
+              maxWidth="xs"
+            >
+              <Box
+                component="form"
+                onSubmit={(e: FormEvent) => {
+                  e.preventDefault();
+                  handleTwoFactorToggle(false, disablePassword);
+                }}
+              >
+                <DialogTitle>Kétfaktoros hitelesítés kikapcsolása</DialogTitle>
+                <DialogContent>
+                  <DialogContentText sx={{ mb: 2 }}>
+                    A kikapcsoláshoz adja meg jelenlegi jelszavát.
+                  </DialogContentText>
+                  <TextField
+                    label="Jelenlegi jelszó"
+                    type="password"
+                    fullWidth
+                    autoFocus
+                    required
+                    value={disablePassword}
+                    onChange={(e) => setDisablePassword(e.target.value)}
+                  />
+                </DialogContent>
+                <DialogActions>
+                  <Button
+                    onClick={() => {
+                      setDisableDialogOpen(false);
+                      setDisablePassword('');
+                    }}
+                  >
+                    Mégse
+                  </Button>
+                  <Button type="submit" variant="contained" color="warning" disabled={isTogglingTwoFactor || !disablePassword}>
+                    Kikapcsolás
+                  </Button>
+                </DialogActions>
+              </Box>
+            </Dialog>
           </Paper>
         </Stack>
 
