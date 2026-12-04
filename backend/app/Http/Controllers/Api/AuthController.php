@@ -13,6 +13,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +25,16 @@ class AuthController extends Controller
     private const TWO_FACTOR_MAX_ATTEMPTS = 5;
 
     private const TWO_FACTOR_CODE_TTL_MINUTES = 10;
+
+    /**
+     * Egy jelszavas belépés után ennyiszer kérhető új 2FA-kód; utána újra
+     * jelszóval kell kezdeni (ami a login rate limit alá esik).
+     */
+    private const TWO_FACTOR_MAX_RESENDS = 3;
+
+    private const LOGIN_MAX_ATTEMPTS = 5;
+
+    private const LOGIN_DECAY_SECONDS = 60;
 
     #[OA\Post(
         path: '/api/login',
@@ -69,11 +81,29 @@ class AuthController extends Controller
     {
         $credentials = $request->validated();
 
+        // Brute-force / credential stuffing elleni védelem: e-mail cím + IP
+        // páronként legfeljebb LOGIN_MAX_ATTEMPTS hibás jelszó engedélyezett
+        // LOGIN_DECAY_SECONDS alatt. A kulcs az e-mailt is tartalmazza, így
+        // egy támadó nem zárhatja ki a felhasználót más IP-ről (csak a saját
+        // IP-jén blokkolódik), a route-szintű throttle pedig IP-alapon az
+        // összes fiókra együtt is korlátoz (lásd routes/api.php).
+        $throttleKey = $this->loginThrottleKey($credentials['email'], $request->ip());
+
+        if (RateLimiter::tooManyAttempts($throttleKey, self::LOGIN_MAX_ATTEMPTS)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            throw ValidationException::withMessages([
+                'email' => "Túl sok sikertelen bejelentkezési kísérlet. Próbáld újra {$seconds} másodperc múlva.",
+            ])->status(429);
+        }
+
         // Auth::validate() csak a hitelesítő adatokat ellenőrzi, nem
         // jelentkezteti be a felhasználót — a tényleges bejelentkezés
         // (Auth::login + session regenerálás) csak a helyes 2FA-kód
         // megadása után történik meg, a verifyTwoFactor()-ban.
         if (! Auth::validate($credentials)) {
+            RateLimiter::hit($throttleKey, self::LOGIN_DECAY_SECONDS);
+
             $attemptedUser = User::where('email', $credentials['email'])->first();
 
             AuditLog::create([
@@ -90,6 +120,8 @@ class AuthController extends Controller
                 'email' => 'A megadott hitelesítő adatok nem egyeznek a nyilvántartással.',
             ]);
         }
+
+        RateLimiter::clear($throttleKey);
 
         $user = User::where('email', $credentials['email'])->firstOrFail();
 
@@ -211,15 +243,35 @@ class AuthController extends Controller
             ]);
         }
 
-        // Új kód kiadása visszaállítja a próbálkozás-számlálót is, tehát a
-        // korábbi hibás próbálkozások nem viszik közelebb a lezáráshoz.
-        $this->issueTwoFactorCode($user, $request);
+        // Az újraküldés NEM nullázza a próbálkozás-számlálót: különben egy
+        // jelszót ismerő támadó újraküldések sorozatával korlátlan számú
+        // kódtippet kaphatna. Ezen felül egy jelszavas belépésenként csak
+        // TWO_FACTOR_MAX_RESENDS újraküldés engedélyezett, utána a pending
+        // belépés lezárul, és újra jelszóval kell kezdeni.
+        $resends = (int) $request->session()->get('2fa_resends', 0);
+
+        if ($resends >= self::TWO_FACTOR_MAX_RESENDS) {
+            $this->clearTwoFactorState($user, $request);
+
+            throw ValidationException::withMessages([
+                'code' => 'Túl sok újraküldési kérés. Kérjük jelentkezz be újra.',
+            ]);
+        }
+
+        $request->session()->put('2fa_resends', $resends + 1);
+
+        $this->issueTwoFactorCode($user, $request, resetAttempts: false);
         $auditService->log('two_factor_sent', $user, $user, null, null);
 
         return response()->json(['two_factor_required' => true]);
     }
 
-    private function issueTwoFactorCode(User $user, Request $request): void
+    private function loginThrottleKey(string $email, ?string $ip): string
+    {
+        return 'login|'.Str::transliterate(Str::lower($email)).'|'.$ip;
+    }
+
+    private function issueTwoFactorCode(User $user, Request $request, bool $resetAttempts = true): void
     {
         $code = (string) random_int(100000, 999999);
 
@@ -230,8 +282,13 @@ class AuthController extends Controller
         $user->forceFill([
             'two_factor_code' => Hash::make($code),
             'two_factor_expires_at' => now()->addMinutes(self::TWO_FACTOR_CODE_TTL_MINUTES),
-            'two_factor_attempts' => 0,
+            ...($resetAttempts ? ['two_factor_attempts' => 0] : []),
         ])->save();
+
+        // Új jelszavas belépésnél az újraküldés-számláló is nulláról indul.
+        if ($resetAttempts) {
+            $request->session()->put('2fa_resends', 0);
+        }
 
         $request->session()->put('2fa_user_id', $user->id);
 
@@ -256,7 +313,7 @@ class AuthController extends Controller
             'two_factor_attempts' => 0,
         ])->save();
 
-        $request->session()->forget('2fa_user_id');
+        $request->session()->forget(['2fa_user_id', '2fa_resends']);
     }
 
     #[OA\Post(
@@ -390,9 +447,22 @@ class AuthController extends Controller
     )]
     public function updateTwoFactorPreference(Request $request, AuditService $auditService)
     {
-        $data = $request->validate(['enabled' => ['required', 'boolean']]);
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'current_password' => ['nullable', 'string'],
+        ]);
 
         $user = $request->user();
+
+        // A 2FA kikapcsolása biztonságcsökkentő művelet, ezért — az e-mail-
+        // és jelszóváltáshoz hasonlóan — a jelenlegi jelszó megadásához
+        // kötött: egy ellopott/nyitva hagyott munkamenettel így nem lehet
+        // csendben leszedni a második faktort. A bekapcsoláshoz nem kell.
+        if (! $data['enabled'] && ! Hash::check($data['current_password'] ?? '', $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'A jelenlegi jelszó nem megfelelő.',
+            ]);
+        }
         $before = ['two_factor_enabled' => $user->two_factor_enabled];
         $user->forceFill(['two_factor_enabled' => $data['enabled']])->save();
 

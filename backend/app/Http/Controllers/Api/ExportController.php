@@ -13,6 +13,7 @@ use App\Models\SpecialNeed;
 use App\Services\CapacityRiskService;
 use App\Services\DemographicsService;
 use Illuminate\Http\Request;
+use App\Support\CsvWriter;
 use OpenApi\Attributes as OA;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -45,14 +46,14 @@ class ExportController extends Controller
             // UTF-8 BOM, hogy Excelben is helyesen jelenjenek meg az ékezetes karakterek.
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, [
+            CsvWriter::writeRow($handle, [
                 'Vezetéknév', 'Keresztnév', 'Nem', 'Születési hely', 'Születési idő',
                 'Település', 'Cím', 'Telefon', 'Család kód', 'Regisztráció csatorna',
                 'Státusz', 'Központi szállítás', 'Központi elszállásolás', 'Speciális igények',
-            ], ';');
+            ]);
 
             foreach ($persons as $person) {
-                fputcsv($handle, [
+                CsvWriter::writeRow($handle, [
                     $person->last_name,
                     $person->first_name,
                     $person->gender?->label(),
@@ -67,7 +68,7 @@ class ExportController extends Controller
                     $person->registration?->central_transport_required ? 'igen' : 'nem',
                     $person->registration?->central_accommodation_required ? 'igen' : 'nem',
                     $person->specialNeeds->map(fn ($n) => $n->category->label())->implode(', '),
-                ], ';');
+                ]);
             }
 
             fclose($handle);
@@ -112,13 +113,13 @@ class ExportController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, [
+            CsvWriter::writeRow($handle, [
                 'Család kód', 'Vezetéknév', 'Keresztnév', 'Születési idő',
                 'Település', 'Cím', 'Telefon', 'Státusz', 'Speciális igények',
-            ], ';');
+            ]);
 
             foreach ($persons as $person) {
-                fputcsv($handle, [
+                CsvWriter::writeRow($handle, [
                     $person->family?->family_code,
                     $person->last_name,
                     $person->first_name,
@@ -128,7 +129,7 @@ class ExportController extends Controller
                     $person->phone,
                     $person->registration?->status?->label(),
                     $person->specialNeeds->map(fn ($n) => $n->category->label())->implode(', '),
-                ], ';');
+                ]);
             }
 
             fclose($handle);
@@ -174,13 +175,13 @@ class ExportController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, [
+            CsvWriter::writeRow($handle, [
                 'Vezetéknév', 'Keresztnév', 'Születési hely', 'Születési idő',
                 'Település', 'Cím', 'Telefon', 'Család kód', 'Speciális igények',
-            ], ';');
+            ]);
 
             foreach ($persons as $person) {
-                fputcsv($handle, [
+                CsvWriter::writeRow($handle, [
                     $person->last_name,
                     $person->first_name,
                     $person->birth_place,
@@ -190,7 +191,7 @@ class ExportController extends Controller
                     $person->phone,
                     $person->family?->family_code,
                     $person->specialNeeds->map(fn ($n) => $n->category->label())->implode(', '),
-                ], ';');
+                ]);
             }
 
             fclose($handle);
@@ -286,55 +287,55 @@ class ExportController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, ['Kitelepítési esemény összesítő jelentése'], ';');
-            fputcsv($handle, ['Esemény', "{$event->name} ({$event->code})"], ';');
-            fputcsv($handle, ['Generálva', now()->toDateTimeString()], ';');
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, ['Kitelepítési esemény összesítő jelentése']);
+            CsvWriter::writeRow($handle, ['Esemény', "{$event->name} ({$event->code})"]);
+            CsvWriter::writeRow($handle, ['Generálva', now()->toDateTimeString()]);
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Összesítő mutatók'], ';');
-            fputcsv($handle, ['Regisztráltak száma', $registeredCount], ';');
-            fputcsv($handle, ['Családok száma', $familiesCount], ';');
-            fputcsv($handle, ['Megérkezettek száma', $arrivedCount], ';');
-            fputcsv($handle, ['Központi szállítást igénylők', $centralTransportCount], ';');
-            fputcsv($handle, ['Központi elszállásolást igénylők', $centralAccommodationCount], ';');
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, ['Összesítő mutatók']);
+            CsvWriter::writeRow($handle, ['Regisztráltak száma', $registeredCount]);
+            CsvWriter::writeRow($handle, ['Családok száma', $familiesCount]);
+            CsvWriter::writeRow($handle, ['Megérkezettek száma', $arrivedCount]);
+            CsvWriter::writeRow($handle, ['Központi szállítást igénylők', $centralTransportCount]);
+            CsvWriter::writeRow($handle, ['Központi elszállásolást igénylők', $centralAccommodationCount]);
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Regisztrációk státusz szerint'], ';');
+            CsvWriter::writeRow($handle, ['Regisztrációk státusz szerint']);
             foreach (RegistrationStatus::cases() as $status) {
-                fputcsv($handle, [$status->label(), $statusBreakdown->get($status->value, 0)], ';');
+                CsvWriter::writeRow($handle, [$status->label(), $statusBreakdown->get($status->value, 0)]);
             }
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Speciális igények kategóriánként'], ';');
+            CsvWriter::writeRow($handle, ['Speciális igények kategóriánként']);
             foreach (SpecialNeedCategory::cases() as $category) {
-                fputcsv($handle, [$category->label(), $specialNeedsByCategory->get($category->value, 0)], ';');
+                CsvWriter::writeRow($handle, [$category->label(), $specialNeedsByCategory->get($category->value, 0)]);
             }
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Nem szerinti megoszlás'], ';');
+            CsvWriter::writeRow($handle, ['Nem szerinti megoszlás']);
             $genderLabels = ['male' => 'Férfi', 'female' => 'Nő', 'other' => 'Egyéb'];
             foreach ($genderLabels as $key => $label) {
-                fputcsv($handle, [$label, $demographics['gender'][$key] ?? 0], ';');
+                CsvWriter::writeRow($handle, [$label, $demographics['gender'][$key] ?? 0]);
             }
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Kor szerinti megoszlás'], ';');
+            CsvWriter::writeRow($handle, ['Kor szerinti megoszlás']);
             foreach ($demographics['age'] as $bucket => $count) {
-                fputcsv($handle, [$bucket, $count], ';');
+                CsvWriter::writeRow($handle, [$bucket, $count]);
             }
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Befogadóhelyek kihasználtsága'], ';');
-            fputcsv($handle, ['Név', 'Kapacitás', 'Foglalt', 'Telítettség %', 'Kockázat'], ';');
+            CsvWriter::writeRow($handle, ['Befogadóhelyek kihasználtsága']);
+            CsvWriter::writeRow($handle, ['Név', 'Kapacitás', 'Foglalt', 'Telítettség %', 'Kockázat']);
             foreach ($shelterRows as $row) {
-                fputcsv($handle, [$row['name'], $row['capacity_limit'], $row['checked_in_count'], $row['utilization'], $row['risk_level']], ';');
+                CsvWriter::writeRow($handle, [$row['name'], $row['capacity_limit'], $row['checked_in_count'], $row['utilization'], $row['risk_level']]);
             }
-            fputcsv($handle, [], ';');
+            CsvWriter::writeRow($handle, []);
 
-            fputcsv($handle, ['Visszatelepítési engedélyezési státuszok'], ';');
-            fputcsv($handle, ['Település', 'Státusz', 'Visszatelepültek száma'], ';');
+            CsvWriter::writeRow($handle, ['Visszatelepítési engedélyezési státuszok']);
+            CsvWriter::writeRow($handle, ['Település', 'Státusz', 'Visszatelepültek száma']);
             foreach ($repatriationRows as $row) {
-                fputcsv($handle, [$row['municipality'], $row['status'], $row['returned_count']], ';');
+                CsvWriter::writeRow($handle, [$row['municipality'], $row['status'], $row['returned_count']]);
             }
 
             fclose($handle);

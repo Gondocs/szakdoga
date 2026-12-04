@@ -55,8 +55,13 @@ class IssueQrTokenAction
             $isLost ? 'qr_reissue_lost' : 'qr_issue',
             $token,
             $issuedBy,
-            $existingActive ? ['previous_public_id' => $existingActive->public_id] : null,
-            ['public_id' => $token->public_id],
+            // Szándékosan csak a token belső (numerikus) azonosítója kerül a
+            // naplóba, a public_id NEM: a public_id hitelesítés nélkül nyitja
+            // a lakossági önkiszolgáló profilt (maszkolatlan személyes adatok +
+            // módosítás), így a naplót olvasó auditor szerepkör ezzel
+            // jogosultságon felüli hozzáférést szerezne.
+            $existingActive ? ['previous_qr_token_id' => $existingActive->id] : null,
+            ['qr_token_id' => $token->id],
             forceSignificant: $isLost ?: null,
         );
 

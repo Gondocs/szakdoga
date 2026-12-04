@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\EventStatus;
 use App\Models\AuditLog;
 use App\Models\EvacuationEvent;
+use App\Models\Person;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 
@@ -66,10 +67,10 @@ class PurgeExpiredEventDataCommand extends Command
             // magával viszi)
             foreach ($persons as $person) {
                 if ($person->document_photo_front_path) {
-                    Storage::disk('public')->delete($person->document_photo_front_path);
+                    Storage::disk(Person::DOCUMENT_PHOTO_DISK)->delete($person->document_photo_front_path);
                 }
                 if ($person->document_photo_back_path) {
-                    Storage::disk('public')->delete($person->document_photo_back_path);
+                    Storage::disk(Person::DOCUMENT_PHOTO_DISK)->delete($person->document_photo_back_path);
                 }
             }
 

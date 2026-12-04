@@ -471,11 +471,13 @@ class PersonController extends Controller
         $column = $data['side'] === 'back' ? 'document_photo_back_path' : 'document_photo_front_path';
 
         if ($person->{$column}) {
-            Storage::disk('public')->delete($person->{$column});
+            Storage::disk(Person::DOCUMENT_PHOTO_DISK)->delete($person->{$column});
         }
 
         $before = [$column => $person->{$column}];
-        $path = $request->file('photo')->store('document-photos', 'public');
+        // Privát diszk: a fájl nem érhető el a nyilvános /storage alatt,
+        // csak a showDocumentPhoto() aláírt, lejáró URL-jén keresztül.
+        $path = $request->file('photo')->store('document-photos', Person::DOCUMENT_PHOTO_DISK);
         $person->update([$column => $path]);
 
         $auditService->log('document_photo_upload', $person, $request->user(), $before, [$column => $path]);
@@ -510,13 +512,45 @@ class PersonController extends Controller
         if ($person->{$column}) {
             $before = [$column => $person->{$column}];
 
-            Storage::disk('public')->delete($person->{$column});
+            Storage::disk(Person::DOCUMENT_PHOTO_DISK)->delete($person->{$column});
             $person->update([$column => null]);
 
             $auditService->log('document_photo_delete', $person, $request->user(), $before, [$column => null]);
         }
 
         return new PersonResource($person->fresh(['municipality', 'registration.assemblyPoint']));
+    }
+
+    #[OA\Get(
+        path: '/api/persons/{person}/document-photo/{side}',
+        summary: 'Okmányfénykép letöltése (csak aláírt, lejáró URL-lel)',
+        description: 'Az URL-t a PersonResource document_photo_*_url mezője adja ki, kizárólag az okmányadatok '.
+            'megtekintésére jogosult szerepköröknek (admin, vezető, regisztrátor). Aláírás nélkül vagy lejárt '.
+            'aláírással 403-at ad.',
+        tags: ['Persons'],
+        parameters: [
+            new OA\Parameter(name: 'person', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid')),
+            new OA\Parameter(name: 'side', in: 'path', required: true, schema: new OA\Schema(type: 'string', enum: ['front', 'back'])),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'A képfájl'),
+            new OA\Response(response: 403, description: 'Hiányzó vagy lejárt aláírás'),
+            new OA\Response(response: 404, description: 'Nincs ilyen fénykép'),
+        ]
+    )]
+    public function showDocumentPhoto(Person $person, string $side)
+    {
+        $path = $side === 'back' ? $person->document_photo_back_path : $person->document_photo_front_path;
+        $disk = Storage::disk(Person::DOCUMENT_PHOTO_DISK);
+
+        abort_unless($path && $disk->exists($path), 404);
+
+        return $disk->response($path, null, [
+            // Személyes okmány képe: ne kerüljön megosztott/proxy cache-be,
+            // és a böngésző se próbálja más típusként értelmezni.
+            'Cache-Control' => 'private, max-age=900, no-transform',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     #[OA\Get(

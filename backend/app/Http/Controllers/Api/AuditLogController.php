@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\EvacuationEvent;
 use App\Models\User;
 use Illuminate\Http\Request;
+use App\Support\CsvWriter;
 use OpenApi\Attributes as OA;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -113,17 +114,17 @@ class AuditLogController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, ['Időpont', 'Felhasználó', 'Művelet', 'Entitás', 'Azonosító', 'Jelentős'], ';');
+            CsvWriter::writeRow($handle, ['Időpont', 'Felhasználó', 'Művelet', 'Entitás', 'Azonosító', 'Jelentős']);
 
             foreach ($logs as $log) {
-                fputcsv($handle, [
+                CsvWriter::writeRow($handle, [
                     $log->created_at?->toDateTimeString(),
                     $log->user?->name ?? '–',
                     $this->actionLabel($log->action),
                     $this->entityTypeLabel($log->entity_type),
                     $canViewSensitive ? $log->entity_id : substr($log->entity_id, 0, 8),
                     $log->significant ? 'igen' : 'nem',
-                ], ';');
+                ]);
             }
 
             fclose($handle);
