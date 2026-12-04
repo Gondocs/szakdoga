@@ -26,6 +26,20 @@ class AuditLogResource extends JsonResource
         'password',
     ];
 
+    /**
+     * Ezek a kulcsok szerepkörtől függetlenül SOHA nem jelennek meg a
+     * naplóban (adminnak sem): a QR public_id "bearer" titok, ami
+     * hitelesítés nélkül nyitja a lakos önkiszolgáló profilját. Az új
+     * bejegyzésekbe már nem is kerül be (IssueQrTokenAction, QrToken::$hidden),
+     * ez a mélységi védelem a régi, migráció előtti sorokra.
+     */
+    private const ALWAYS_REDACTED_KEYS = [
+        'public_id',
+        'previous_public_id',
+        'token_hash',
+        'two_factor_code',
+    ];
+
     public function toArray(Request $request): array
     {
         $user = $request->user();
@@ -76,7 +90,17 @@ class AuditLogResource extends JsonResource
      */
     private function maskSensitiveFields(?array $data, bool $canViewSensitive): ?array
     {
-        if (! $data || $canViewSensitive) {
+        if (! $data) {
+            return $data;
+        }
+
+        foreach (self::ALWAYS_REDACTED_KEYS as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = null;
+            }
+        }
+
+        if ($canViewSensitive) {
             return $data;
         }
 

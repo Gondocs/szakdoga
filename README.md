@@ -185,9 +185,9 @@ Felhasználók (szerepkör-hozzárendeléssel, avatárral, befogadóhely-hozzár
 Saját profil szerkesztése, jelszócsere, bejelentkezési előzmények megtekintése (beleértve a kiküldött 2FA-kódokat és a sikertelen kódpróbálkozásokat is), valamint a saját kétfaktoros hitelesítés be-/kikapcsolása (lásd lentebb).
 
 ### 14. Bejelentkezés és kétfaktoros hitelesítés (2FA)
-Alapértelmezetten minden belépő (nem lakossági) felhasználó számára **kötelező** a kétlépcsős bejelentkezés: helyes jelszó megadása után a rendszer egy 6 jegyű, 10 percig érvényes kódot küld e-mailben, amit a felhasználónak meg kell adnia a tényleges bejelentkezés befejezéséhez. 5 egymást követő hibás kód után a folyamatban lévő belépés lezárul, újra kell kezdeni. A kódküldés (`two_factor_sent`) és a sikertelen kódpróbálkozás (`login_2fa_failed`) is auditnaplózott esemény.
+Alapértelmezetten minden belépő (nem lakossági) felhasználó számára **kötelező** a kétlépcsős bejelentkezés: helyes jelszó megadása után a rendszer egy 6 jegyű, 10 percig érvényes kódot küld e-mailben, amit a felhasználónak meg kell adnia a tényleges bejelentkezés befejezéséhez. 5 egymást követő hibás kód után a folyamatban lévő belépés lezárul, újra kell kezdeni. A kód egy belépésen belül legfeljebb 3-szor küldhető újra, és az újraküldés nem nullázza a hibás próbálkozások számát. Maga a jelszavas belépés is rate-limitelt: e-mail+IP páronként 5 hibás jelszó/perc, IP-nként összesen 20 kérés/perc. A kódküldés (`two_factor_sent`) és a sikertelen kódpróbálkozás (`login_2fa_failed`) is auditnaplózott esemény.
 
-A `users.two_factor_enabled` mező (alapértelmezetten `true`) lehetővé teszi, hogy egy már bejelentkezett felhasználó a Fiókbeállítások oldalon **saját magának** kikapcsolja a 2FA-t — ez elsősorban fejlesztés/tesztelés közbeni kényelmi opció (hogy ne kelljen minden bejelentkezéskor e-mailt ellenőrizni), nem globális biztonsági kapcsoló: kikapcsolva a `/api/login` a jelszó ellenőrzése után rögtön bejelentkeztet, kód küldése nélkül. Új felhasználóknál (és alapértelmezésben mindenkinél) a 2FA bekapcsolva marad.
+A `users.two_factor_enabled` mező (alapértelmezetten `true`) lehetővé teszi, hogy egy már bejelentkezett felhasználó a Fiókbeállítások oldalon **saját magának** kikapcsolja a 2FA-t (ehhez a jelenlegi jelszavát is meg kell adnia) — ez elsősorban fejlesztés/tesztelés közbeni kényelmi opció (hogy ne kelljen minden bejelentkezéskor e-mailt ellenőrizni), nem globális biztonsági kapcsoló: kikapcsolva a `/api/login` a jelszó ellenőrzése után rögtön bejelentkeztet, kód küldése nélkül. Új felhasználóknál (és alapértelmezésben mindenkinél) a 2FA bekapcsolva marad.
 
 ## Telepítés és futtatás
 
@@ -384,6 +384,8 @@ php artisan serve
 # majd böngészőben: http://localhost:8000/api/documentation
 ```
 
+A Swagger UI `APP_ENV=production` alatt alapból ki van kapcsolva (404); az `API_DOCS_ENABLED` env kulccsal felülírható.
+
 ## Projektstruktúra
 
 ```
@@ -432,7 +434,10 @@ frontend/
 - **Adatmaszkolás auditoroknak**: a személyes adatok (telefonszám, cím, okmányszám stb.) auditor szerepkörnél maszkolva jelennek meg listákban és a naplóban is.
 - **Automatikus adatmegőrzési törlés**: napi ütemezett parancs (`data:purge-expired-persons`) törli a megőrzési időn túli, lezárt eseményekhez tartozó személyes adatokat, ezt is naplózva.
 - **Teljes körű auditnapló**: minden lényeges módosítás visszakövethető (ki, mikor, mit változtatott, előtte/utána állapot).
-- **QR-kód érvénytelenítés** elveszett kód bejelentésekor, külön naplóbejegyzéssel.
+- **QR-kód érvénytelenítés** elveszett kód bejelentésekor, külön naplóbejegyzéssel. A QR `public_id` (ami hitelesítés nélkül nyitja a lakos önkiszolgáló profilját) sosem kerül az auditnaplóba.
+- **Brute-force védelem**: a bejelentkezés rate-limitelt (fiókonként és IP-nként), a 2FA-kód újraküldése korlátozott.
+- **Okmányfotók privát tárolása**: a fényképek nem a nyilvános `/storage` alatt vannak, hanem csak jogosult szerepkörnek kiadott, 15 percig érvényes aláírt URL-en érhetők el.
+- **CSV-injekció elleni védelem**: az exportokban a `=`, `+`, `-`, `@` kezdetű cellák aposztróf előtagot kapnak, így táblázatkezelőben nem futnak le képletként.
 
 ## Mi hiányzik még / roadmap
 

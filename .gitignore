@@ -1,2 +1,6 @@
 /reports/
 /node_modules/
+
+# Dolgozat / nyilatkozat dokumentumok (nem a repo része)
+/*.docx
+/*.pdf

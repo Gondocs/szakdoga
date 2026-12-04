@@ -1,6 +1,10 @@
 <?php
 
 return [
+    // Biztonsági beállítás: élesben a Swagger UI alapból ki van kapcsolva
+    // (lásd App\Http\Middleware\EnsureApiDocsEnabled).
+    'enabled' => (bool) env('API_DOCS_ENABLED', env('APP_ENV', 'production') !== 'production'),
+
     'default' => 'default',
     'documentations' => [
         'default' => [
@@ -65,10 +69,10 @@ return [
              * Middleware allows to prevent unexpected access to API documentation
              */
             'middleware' => [
-                'api' => [],
-                'asset' => [],
-                'docs' => [],
-                'oauth2_callback' => [],
+                'api' => [\App\Http\Middleware\EnsureApiDocsEnabled::class],
+                'asset' => [\App\Http\Middleware\EnsureApiDocsEnabled::class],
+                'docs' => [\App\Http\Middleware\EnsureApiDocsEnabled::class],
+                'oauth2_callback' => [\App\Http\Middleware\EnsureApiDocsEnabled::class],
             ],
 
             /*

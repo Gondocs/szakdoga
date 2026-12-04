@@ -24,7 +24,12 @@ class QrToken extends Model
         'delivered_by',
     ];
 
-    protected $hidden = ['token_hash'];
+    // A public_id egy "bearer" titok (aki ismeri, eléri a lakos önkiszolgáló
+    // profilját), ezért a modell automatikus szerializálásából (toArray/
+    // toJson — pl. auditnapló before/after pillanatkép) kimarad; ahol
+    // tényleg ki kell adni (QR-kód kiadása a regisztrátornak, a lakosnak),
+    // ott a QrTokenResource / a controller explicit módon adja vissza.
+    protected $hidden = ['token_hash', 'public_id'];
 
     protected function casts(): array
     {

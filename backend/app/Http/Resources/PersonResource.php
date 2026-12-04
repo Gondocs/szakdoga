@@ -36,6 +36,10 @@ class PersonResource extends JsonResource
     {
         $user = $request->user();
         $canViewIdentityDocuments = $this->bypassMasking || (bool) $user?->hasRole(RoleCode::Admin, RoleCode::Manager, RoleCode::Registrar);
+        // Az okmányfotók linkje a lakossági önkiszolgáló felületen
+        // (bypassMasking) sem jelenik meg: a lakosnak nincs rá szüksége, a
+        // public_id-t ismerő harmadik fél pedig így sem jut hozzá a képekhez.
+        $canViewDocumentPhotos = (bool) $user?->hasRole(RoleCode::Admin, RoleCode::Manager, RoleCode::Registrar);
         $canViewContactDetails = $this->bypassMasking || (bool) $user?->hasRole(RoleCode::Admin, RoleCode::Manager, RoleCode::Registrar, RoleCode::ShelterOperator);
 
         return [
@@ -54,8 +58,8 @@ class PersonResource extends JsonResource
             'birth_date' => $this->birth_date?->toDateString(),
             'gender' => $this->gender?->value,
             'id_document_number' => $canViewIdentityDocuments ? $this->id_document_number : null,
-            'document_photo_front_url' => $canViewIdentityDocuments ? $this->documentPhotoFrontUrl() : null,
-            'document_photo_back_url' => $canViewIdentityDocuments ? $this->documentPhotoBackUrl() : null,
+            'document_photo_front_url' => $canViewDocumentPhotos ? $this->documentPhotoFrontUrl() : null,
+            'document_photo_back_url' => $canViewDocumentPhotos ? $this->documentPhotoBackUrl() : null,
             'municipality' => $this->whenLoaded('municipality', fn () => [
                 'id' => $this->municipality->id,
                 'name' => $this->municipality->name,
